@@ -2100,6 +2100,10 @@ button.daw-pos[data-act="goBar"] { min-width: 64px; min-height: 36px; background
 .dpl-chords { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .dpl-ch { min-height: 44px; font-size: 17px; font-weight: bold; padding: 4px 2px; }
 .dpl-ch.on { background: #ffd166; color: #222; border-color: #ffd166; }
+/* A37 実機 QA: カポ「形で」— ボタンは 形（大）→ 鳴る音（小）・曲のコードの形は下に線 */
+.dpl-ch .dpl-chs { display: block; font-size: 11px; font-weight: normal; line-height: 1.1; opacity: 0.85; }
+.dpl-ch.dpl-chsong { box-shadow: inset 0 -3px 0 #74c0fc; }
+.dpl-cinfo { color: #ffe8a3; margin: 2px 0 4px; }
 .dpl-pad { position: relative; height: 150px; border-radius: 12px; background: linear-gradient(#6b4423, #8a5a2b); touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overflow: hidden; cursor: pointer; }
 .dpl-str { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: #e9ecef; box-shadow: 0 0 2px #000; pointer-events: none; }
 .dpl-str span { position: absolute; bottom: 4px; left: 6px; font-size: 11px; font-style: normal; color: #fff; white-space: nowrap; text-shadow: 0 0 3px #000; }
@@ -2112,3 +2116,107 @@ button.daw-pos[data-act="goBar"] { min-width: 64px; min-height: 36px; background
 .dpl-msg { color: #ffd166; }
 .dpl-hint { color: #adb5bd; }
 .dpl-set summary { cursor: pointer; }
+/* §346 A36: 録り方・くり返し・テイク */
+.dpl-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.dpl-mode { min-height: 44px; font-size: 14px; font-weight: bold; padding: 4px 2px; }
+.dpl-mode.on { background: #74b9ff; color: #111; border-color: #74b9ff; }
+.dpl-mhint { color: #dfe6e9; }
+.dpl-clip { max-width: 100%; font-size: 14px; }
+.dpl-why { color: #ffd166; }
+.dpl-takes { border: 1px solid #636e72; border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+.dpl-take { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px; border-radius: 6px; }
+.dpl-take.on { background: rgba(116, 185, 255, 0.18); }
+.dpl-tbtn { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+.dpl-tbtn .modal-btn { min-height: 40px; }
+/* §346 A37: 楽器（ウクレレ・ギター）・ギターの 6 弦 */
+.dpl-insts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.dpl-inst { min-height: 44px; font-size: 15px; font-weight: bold; }
+.dpl-inst.on { background: #ffd166; color: #222; border-color: #ffd166; }
+.dpl-pad6 .dpl-str span { font-size: 10px; left: 3px; text-align: left; line-height: 1.2; }
+/* §346 A38: 白玉 → ストローク */
+.dpl-gen { border: 1px solid #636e72; border-radius: 8px; padding: 6px 8px; }
+.dpl-gen summary { cursor: pointer; font-weight: bold; min-height: 32px; }
+.dpl-gen .dpl-row { margin-top: 6px; }
+.dpl-gclip { max-width: 100%; font-size: 14px; }
+.dpl-genb { background: #6c5ce7; color: #fff; }
+/* §346 A40: 楽器 5 つ・鍵盤・ベース・ドラム */
+.dpl-insts { grid-template-columns: repeat(5, 1fr); }
+.dpl-inst { font-size: 12px; padding: 2px; line-height: 1.2; }
+.dpl-kb { position: relative; height: 150px; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.dpl-kb.dpl-kb-s { height: 96px; }
+.dpl-key { display: block; font-style: normal; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: pointer; }
+.dpl-kb .dpl-key { position: absolute; top: 0; box-sizing: border-box; }
+.dpl-kb .dpl-w { height: 100%; background: #f8f9fa; border: 1px solid #495057; border-radius: 0 0 6px 6px; z-index: 1; }
+.dpl-kb .dpl-w span { position: absolute; bottom: 4px; left: 0; right: 0; text-align: center; font-size: 11px; color: #495057; }
+.dpl-kb .dpl-b { height: 60%; background: #212529; border: 1px solid #000; border-radius: 0 0 4px 4px; z-index: 2; }
+.dpl-bass { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.dpl-btone { min-height: 56px; display: flex; align-items: center; justify-content: center; border-radius: 10px; background: #2d3436; color: #ffeaa7; border: 1px solid #636e72; font-weight: bold; font-size: 15px; }
+.dpl-drums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.dpl-dpad { min-height: 76px; display: flex; align-items: center; justify-content: center; border-radius: 12px; color: #222; font-weight: bold; font-size: 13px; font-style: normal; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: pointer; box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.25); }
+
+/* §347 A41・A42: 🎸 バンド伴奏（🎄 の画面の 🎸 バンドのタブ）。スマホの縦画面を先に・ボタンは 36px 以上 */
+.dxb { display: flex; flex-direction: column; gap: 6px; }
+.dxb-info { color: #c8d6e5; }
+.dxb-warn { color: #ffd166; }
+.dxb-parts { display: flex; flex-direction: column; gap: 6px; }
+.dxb-part { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 0; border-bottom: 1px solid #22324a; }
+.dxb-part.dxb-offp { opacity: 0.75; }
+.dxb-on { min-width: 112px; min-height: 36px; text-align: left; }
+.dxb-pat { flex: 1 1 160px; min-width: 0; }
+.dxb-dens { display: inline-flex; gap: 3px; }
+.dxb-dens .dxm-chip { min-height: 36px; padding: 4px 8px; }
+.dxb-grid { display: grid; gap: 3px; align-items: stretch; width: 100%; }
+.dxb-gh { font-size: 12px; color: #adb5bd; text-align: center; align-self: end; }
+.dxb-sname { margin: 0; min-height: 40px; padding: 2px 4px; font-size: 12px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dxb-sname small, .dxb-cell small { display: block; font-size: 10px; color: #adb5bd; }
+.dxb-cell { margin: 0; min-height: 40px; min-width: 0; padding: 2px; font-size: 13px; }
+.dxb-cell.dxb-set { background: #1f6f66; border-color: #2a9d8f; }
+.dxb-cell.dxb-none { background: #3a2a2a; color: #ffadad; }
+.dxb-cell.dxb-pt { box-shadow: inset 0 -3px 0 #74b9ff; }
+.dxb-sdet { border: 1px solid #3a4a63; border-radius: 8px; padding: 6px; }
+.dxb-range, .dxb-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.dxb-range input { width: 64px; min-height: 34px; font-size: 14px; }
+.dxb-go { display: flex; flex-wrap: wrap; gap: 4px; }
+.dxb-go .dxm-b { min-height: 40px; }
+.dxb-apply { background: #2a9d8f; color: #fff; font-weight: bold; }
+.dxb-plan { border: 1px solid #3a4a63; border-radius: 8px; padding: 6px; }
+.dxb-ptab { display: flex; flex-direction: column; gap: 3px; max-height: 320px; overflow-y: auto; }
+.dxb-prow { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; font-size: 12px; }
+.dxb-pblk { flex: 0 0 100%; color: #e0fbfc; }
+.dxb-pc { padding: 2px 6px; border-radius: 10px; background: #15233a; border: 1px solid #3a4a63; }
+.dxb-pc small { margin-left: 3px; color: #adb5bd; }
+.dxb-a-new, .dxb-a-regen { border-color: #2a9d8f; }
+.dxb-a-keep { border-color: #ffd166; color: #ffd166; }
+.dxb-a-skip, .dxb-a-del { border-color: #ff7675; color: #ffadad; }
+.dxb-whys { margin: 4px 0 0; padding-left: 18px; color: #ffd166; }
+/* §347 A43: 📐 自分の演奏をパターンにする */
+.dpl-my .dpl-myname { min-height: 34px; font-size: 14px; width: 12em; max-width: 100%; }
+.dpl-mylist { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
+.dpl-myrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; border-top: 1px solid #2d3436; padding-top: 3px; }
+.dpl-myrow > span { flex: 1 1 160px; }
+.dpl-myrow .dpl-del { color: #ffadad; border-color: #ff7675; }
+/* §347 A46: 🦍 演奏で作る（アレンジの画面の 1 行・横にスクロール・ページははみ出さない） */
+.dfl { display: flex; align-items: center; gap: 3px; overflow-x: auto; -webkit-overflow-scrolling: touch; padding: 4px 0; max-width: 100%; scrollbar-width: thin; }
+.dfl-t { flex: 0 0 auto; font-size: 12px; color: #c8d6e5; margin-right: 2px; white-space: nowrap; }
+.dfl-b { flex: 0 0 auto; margin: 0; min-height: 36px; padding: 4px 8px; font-size: 13px; white-space: nowrap; }
+.dfl-b.dfl-done { background: #1f3b36; border-color: #2a9d8f; }
+.dfl-b.dfl-next { outline: 2px solid #ffd166; outline-offset: -2px; }
+.dfl-ar { flex: 0 0 auto; color: #636e72; }
+.dpl-next { margin-top: 4px; }
+/* §347 A50: プリロール・録る・ポストロールの境目 */
+.dpl-zones { gap: 2px; }
+.dpl-z { padding: 2px 6px; border-radius: 8px; font-size: 12px; border: 1px solid #3a4a63; }
+.dpl-zpre, .dpl-zpost { background: #15233a; color: #c8d6e5; }
+.dpl-zrec { background: #4a1f24; border-color: #ff7675; color: #fff; }
+/* §347 A51: テイクの組み合わせ（横にスクロール） */
+.dpl-cgrid { display: grid; gap: 2px; overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; padding-bottom: 2px; }
+.dpl-cgh { font-size: 10px; color: #adb5bd; text-align: center; align-self: end; white-space: nowrap; }
+.dpl-crow { margin: 0; min-height: 36px; padding: 2px; font-weight: bold; }
+.dpl-cc { margin: 0; min-height: 36px; min-width: 30px; padding: 0; font-size: 12px; }
+.dpl-cc.on { background: #2a9d8f; border-color: #2a9d8f; color: #fff; }
+/* §347 A52: コード進行を録る */
+.dpl-cklist { display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow-y: auto; }
+.dpl-ckrow { border-top: 1px solid #2d3436; padding-top: 2px; }
+.dpl-ckrow > span { flex: 1 1 140px; }
+.dpl-ckbar { width: 64px; min-height: 34px; font-size: 14px; }
+.dpl-crst { font-weight: bold; }
