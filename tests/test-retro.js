@@ -253,11 +253,11 @@ module.exports = async function () {
     rf.tracks.forEach(function (tr) { REF.pairNotes(tr).notes.forEach(function (n) { got.push(n.key + ":" + n.vel); }); });
     D.project().tracks.forEach(function (t) { t.clips.forEach(function (c) { c.notes.forEach(function (n) { want.push(n[2] + ":" + Math.max(1, Math.min(127, Math.round(n[3] * 127)))); }); }); });
     ok(mr.ok && J(got.sort()) === J(want.sort()) && clip(dcid).notes.some(function (n) { return n[3] !== JSON.parse(D0).filter(function (o) { return o[2] === n[2]; })[0][3]; }), "MIDI export: velocities after 🌊 (every note)", [got.length, want.length]);
-    // コードを変える: 🌊 を入れたベースは「手で直した」扱い → 変えない。外すと「作ったまま」に戻り、ついてくる
+    // コードを変える: A54〜A55 では 🌊 を入れたベースは「手で直した」扱いでついてこなかった → §347 A56 から「ノリつき」でついてくる（ノリを入れなおす）。外すと「作ったまま」に戻り、ついてくる
     ui.gvCid = bcid; Y.gvApply(host); var bG = J(clip(bcid).notes);
-    ok(B.clipState(clip(bcid)) === "edited", "🌊 on the band bass → treated as hand-edited", B.clipState(clip(bcid)));
+    ok(B.clipState(clip(bcid)) === "groove", "🌊 on the band bass → 'groove' (A56: made + groove, no longer treated as hand-edited)", B.clipState(clip(bcid)));
     var cp = X.chordPlan(D.project(), { "1": "ii" }, "keep"), it = cp.items.filter(function (x) { return x.clip.id === bcid; })[0];
-    ok(it && it.act === "keep", "chord change plan keeps the grooved bass (does not overwrite it)", it && it.act);
+    ok(it && it.act === "regen" && it.rg && it.rg.gvx, "chord change plan regenerates the grooved bass with its groove (A56)", it && it.act);
     Y.qzRemove(host, bcid, { sel: null });
     ok(J(clip(bcid).notes) === B0 && B.clipState(clip(bcid)) === "gen", "remove 🌊: bass exactly as made, 'gen' again", B.clipState(clip(bcid)));
     cp = X.chordPlan(D.project(), { "1": "ii" }, "keep"); it = cp.items.filter(function (x) { return x.clip.id === bcid; })[0];

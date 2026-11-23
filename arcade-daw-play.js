@@ -981,6 +981,7 @@
     if (x) { if (wasOk && JSON.stringify(c.notes) === JSON.stringify(notes)) { x.str = res.items.map(function (it) { return it.s; }); x.sig = sigOf(c.notes); } else if (wasOk) { x.sig = ""; } }
     qzPut(c, res.rec);
     if (res.rec && res.rec.v === 2) { res.rec.h = sigOf(c.notes); }
+    var xg = c.ext && c.ext.xgen; if (xg && xg.gvx && !(res.rec && res.rec.gv)) { delete xg.gvx; } // §347 A56: ノリの記録が無くなった（外した・🎯 で置きかえた）→ ノリの層も消す
   }
   // 🪕 のパネルの範囲（全体・小節）→ sel
   function qzSelOf(p, c) { if (ui.qsel !== "bars") { return null; } var M = DM(), a = M.barToTick(p, Math.max(0, ui.qb0 - 1)) - c.start, b = M.barToTick(p, Math.max(ui.qb0, ui.qb1)) - c.start; return { a: Math.max(0, a), b: Math.max(0, b) }; }
@@ -1105,7 +1106,7 @@
     var f = ui.gvCid ? DM().findClip(host.project(), ui.gvCid) : null;
     if (!f) { return { ok: false, why: "ノリを入れるクリップ（ベース・ドラム・ピアノ）を選んでください" }; }
     var r = qzPlan(host, f.clip.id, gvOpts(tp.gv));
-    if (r.ok) { r.gv = tp.gv; r.prevQz = qzOf(f.clip); r.xgen = !!(f.clip.ext && f.clip.ext.xgen); }
+    if (r.ok) { r.gv = tp.gv; r.prevQz = qzOf(f.clip); r.xgen = f.clip.ext && f.clip.ext.xgen && f.clip.ext.xgen.pat && window.UGXmas ? window.UGXmas.clipState(f.clip) : ""; } // §347 A56: 伴奏の状態（gen・groove ＝ ノリのままコードについてくる・edited ＝ ついてこない）
     return r;
   }
   function gvApply(host) {
@@ -1113,8 +1114,10 @@
     var pl = gvPlan(host);
     if (!pl.ok) { return pl; }
     if (!pl.rec) { return { ok: false, why: "動かす音・強さを変える音がありません（もう型のとおりか、拍子が型とちがいます）" }; }
-    var snap = host.snap();
+    var snap = host.snap(), X9 = window.UGXmas, xg = pl.c.ext && pl.c.ext.xgen && pl.c.ext.xgen.pat ? pl.c.ext.xgen : null, pre = xg && X9 ? X9.clipState(pl.c) : "";
     qzWrite(pl.c, pl);
+    // §347 A56: 作ったまま（ノリつき）の伴奏 ＝ ノリの層を残す（コードを変えると、作りなおした音符に同じノリを 1 回だけ入れなおす）。手で直した伴奏は いままでどおり記録だけ
+    if (xg && X9) { if (pre === "gen" || pre === "groove") { xg.gvx = { v: 1, gv: copy(pl.gv), amt: pl.amt, t: ui.gvT ? 1 : 0, a: ui.gvA ? 1 : 0, grid: pl.gv.grid, gh: X9.notesHash(pl.c.notes) }; } else { delete xg.gvx; } }
     host.commit(snap, "", pl.f.track.id, pl.c.id);
     return pl;
   }
@@ -1153,7 +1156,7 @@
     h += '<div class="dpl-row small">強さ ' + QZ_AMTS.map(function (a0) { return '<button class="modal-btn daw-small' + (ui.gvAmt === a0 ? ' daw-on' : '') + '" data-pl="gva:' + a0 + '"' + dis + '>' + a0 + '%</button>'; }).join("") + '</div>';
     h += '<div class="dpl-row small"><button class="modal-btn daw-small' + (ui.gvT ? ' daw-on' : '') + '" data-pl="gvt" aria-pressed="' + ui.gvT + '"' + dis + '>&#x23F1;&#xFE0F; タイミング ' + (ui.gvT ? 'ON' : 'OFF') + '</button><button class="modal-btn daw-small' + (ui.gvA ? ' daw-on' : '') + '" data-pl="gvac" aria-pressed="' + ui.gvA + '"' + dis + '>&#x1F4A5; アクセント ' + (ui.gvA ? 'ON' : 'OFF') + '</button></div>';
     var pl = gvPlan(host), tf = M.findClip(p, ui.gvCid), cur = tf ? qzOf(tf.clip) : null;
-    if (pl.ok) { h += '<div class="small dpl-hint">' + esc(pl.kindName) + '。動くかたまり ' + pl.moved + ' / ' + pl.groups + '・いちばん大きい移動 ' + pl.maxMs + 'ms・強さを変える音 ' + (pl.velN || 0) + (pl.gvSkip ? '・拍子が型とちがう所の ' + pl.gvSkip + ' かたまりは動かさない' : '') + (pl.skipped ? '・同じ高さの音と同じ位置になる ' + pl.skipped + ' 個は動かさない' : '') + '</div>' + (cur && !cur.gv ? '<div class="small dpl-hint">&#x1F3AF; いまの補正は外して、元の位置からノリを入れます（二重にしません）</div>' : '') + (pl.xgen ? '<div class="small dpl-hint">&#x26A0;&#xFE0F; 作ったままの伴奏です。ノリを入れると「手で直した」と同じ扱いになり、コードを変えてもついてきません（補正を外すと戻ります）</div>' : ''); }
+    if (pl.ok) { h += '<div class="small dpl-hint">' + esc(pl.kindName) + '。動くかたまり ' + pl.moved + ' / ' + pl.groups + '・いちばん大きい移動 ' + pl.maxMs + 'ms・強さを変える音 ' + (pl.velN || 0) + (pl.gvSkip ? '・拍子が型とちがう所の ' + pl.gvSkip + ' かたまりは動かさない' : '') + (pl.skipped ? '・同じ高さの音と同じ位置になる ' + pl.skipped + ' 個は動かさない' : '') + '</div>' + (cur && !cur.gv ? '<div class="small dpl-hint">&#x1F3AF; いまの補正は外して、元の位置からノリを入れます（二重にしません）</div>' : '') + (pl.xgen === "gen" || pl.xgen === "groove" ? '<div class="small dpl-hint">&#x1F3B8; 作ったままの伴奏です。ノリを入れても、コードを変えると作りなおして同じノリを入れなおします（ノリは重ねません。音符を手で直すと、手直しを優先して変えません）</div>' : (pl.xgen === "edited" ? '<div class="small dpl-hint">&#x26A0;&#xFE0F; 手で直した伴奏です。ノリは入れられますが、コードを変えてもついてきません（手直しを優先）</div>' : '')); }
     else { h += '<div class="dpl-row small dpl-why">' + esc(pl.why) + '</div>'; }
     h += '<div class="dpl-btns">';
     for (i = 0; i < 2; i++) { var w = i ? "gn" : "go", on = ui.hear && ui.hear.cid === ui.gvCid && ui.hear.id === w && host.hearing(ui.hear.tok); h += '<button class="modal-btn daw-small" data-pl="gvh:' + w + '"' + dis + '>' + (on ? '&#x23F9;&#xFE0F;' : '&#x25B6;&#xFE0F;') + (i ? ' ノリのあと' : ' 元のまま') + '</button>'; }

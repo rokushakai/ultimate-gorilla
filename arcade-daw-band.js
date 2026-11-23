@@ -170,9 +170,9 @@
     if (!isBand(c) || c.type !== "midi" || c.ext.mtakes !== undefined || c.offset || c.loop) { return "none"; }
     if (c.ext.band.kind === "strum") { return PL().perfState(c) === "ok" ? "gen" : "edited"; }
     var s = X().clipState(c);
-    return s === "gen" ? "gen" : "edited";
+    return s === "gen" || s === "groove" ? s : "edited"; // §347 A56: "groove" ＝ 🌊 のノリつき（作ったまま）
   }
-  var STATE_LBL = { gen: "作ったまま", edited: "手で直した", none: "バンドで作ったものでない" };
+  var STATE_LBL = { gen: "作ったまま", groove: "ノリつき（作ったまま）", edited: "手で直した", none: "バンドで作ったものでない" };
   function bandTrack(p, pid) { var i; for (i = 0; i < p.tracks.length; i++) { var t = p.tracks[i]; if (t.ext && t.ext.band === pid && t.kind === "midi") { return t; } } return null; }
   function makeBandTrack(p, P) { var t = X().makeTrack(p, P.snd, P.track); if (t) { t.ext.band = P.id; } return t; }
   function trackSnd(t) { return (t.ext && t.ext.xm) || (t.instrument && t.instrument.ext && t.instrument.ext.preset) || ""; }
@@ -238,6 +238,7 @@
       var st = clipState(ov[i]);
       if (st === "none") { it.act = "skip"; it.why = "このトラックの同じ所に、バンドで作ったものでないクリップがあります（変えません）"; rep.items.push(it); return; }
       if (st === "edited" && !opt.force) { it.act = "keep"; it.why = "手で直したクリップがあります（残します）"; rep.items.push(it); return; }
+      if (st === "groove" && !opt.force) { it.act = "keep"; it.why = "🌊 ノリを入れたクリップがあります（残します・コードを変えるとノリのままついてきます）"; rep.items.push(it); return; } // §347 A56: 勝手にノリを捨てない
     }
     if (!e.on) {
       if (ov.length) { ov.forEach(function (c) { cutOut(p, t, c, blk.a, blk.b); }); it.act = "del"; it.why = e.sec ? "このセクションはなし" : "OFF"; rep.items.push(it); return; }
