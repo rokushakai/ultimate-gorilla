@@ -678,7 +678,7 @@
   function prefsSave() { try { var ls = window.localStorage; if (ls) { ls.setItem(PREF_KEY, JSON.stringify({ lowG: ui.lowG, manual: ui.manual, inst: ui.inst, capo: ui.capo, cmode: ui.cmode })); } } catch (e) {} }
 
   // ---------- パネル ----------
-  var ui = { tid: "", lowG: false, manual: 0, chord: "C", auto: true, rec: null, msg: "", last: null, outs: [null, null, null, null, null, null], host: null, ptr: {}, mode: "new", cid: "", loop: false, hear: null, conf: "", inst: "uke", capo: 0, cmode: "snd", gsrc: "song", gcid: "", gpat: "folk", genOpen: false, myOpen: false, myCid: "", myBar: 1, myBars: 1, myName: "", myDel: "", prng: "bars", pbar: 1, pbars: 1, pcid: "", proll: 1, poroll: 0, cunit: "bar", comp: null, compOpen: false, crec: null, cres: null, ckOpen: false, ckbar: 1, ckbars: 8, ckloop: false, ckunit: "bar", cover: "empty", cclip: true, ckdone: false, qzOpen: false, qgrid: "16", qamt: 50, qconf: "", qsel: "all", qb0: 1, qb1: 1, qcid: "", pplay: false, quant: true, held: {}, sus: false, susHeld: [], oct: 4, ret: null, retTok: null, gvSrc: "", gvBar: 1, gvBars: 1, gvGrid: "16", gvAmt: 75, gvT: true, gvA: true, gvCid: "", gvOpen: false };
+  var ui = { tid: "", lowG: false, manual: 0, chord: "C", auto: true, rec: null, msg: "", last: null, outs: [null, null, null, null, null, null], host: null, ptr: {}, mode: "new", cid: "", loop: false, hear: null, conf: "", inst: "uke", capo: 0, cmode: "snd", gsrc: "song", gcid: "", gpat: "folk", genOpen: false, myOpen: false, myCid: "", myBar: 1, myBars: 1, myName: "", myDel: "", prng: "bars", pbar: 1, pbars: 1, pcid: "", proll: 1, poroll: 0, cunit: "bar", comp: null, compOpen: false, crec: null, cres: null, ckOpen: false, ckbar: 1, ckbars: 8, ckloop: false, ckunit: "bar", cover: "empty", cclip: true, ckdone: false, qzOpen: false, qgrid: "16", qamt: 50, qconf: "", qsel: "all", qb0: 1, qb1: 1, qcid: "", pplay: false, quant: true, held: {}, sus: false, susHeld: [], oct: 4, ret: null, retTok: null, gvSrc: "", gvBar: 1, gvBars: 1, gvGrid: "16", gvAmt: 75, gvT: true, gvA: true, gvCid: "", gvOpen: false, mo: null };
   function IN() { return INST[ui.inst] || INST.uke; }
   // いまの楽器でコードが弾けるか（押さえ方がある）
   function chordOk(nm) { if (ui.inst === "gtr") { return !!gtrShapeOf(nm, 0); } if (ui.inst === "uke") { return !!shapeOf(nm); } var c = C(); try { return !!(c && nm && c.parse(String(nm))); } catch (e) { return false; } }
@@ -1542,7 +1542,7 @@
       var ps = perfState(lc.clip), px = perfOf(lc.clip), reOk = px && px.src !== "gen" && !qzOf(lc.clip) && (px.v === 1 || (ui.last.re && ui.last.re.sig === px.sig));
       h += '<div class="dpl-res"><div>&#x1F3B5; ' + esc(ui.last.text || ("「" + lc.track.name + "」の " + M.tickToBar(p, lc.clip.start).bar + " 小節目に、音符 " + lc.clip.notes.length + " 個のクリップを置きました" + (ui.last.moved ? "（いまのクリップと重なるので、新しいトラックに）" : ""))) + '</div>' +
         '<div class="dpl-btns"><button class="modal-btn" data-pl="edit">&#x1F3B9; 音符を直す</button><button class="modal-btn" data-pl="undo">&#x21B6; 元に戻す</button><button class="modal-btn" data-pl="redo">&#x21B7; やりなおす</button></div>' +
-        (lc.clip.type === "midi" && lc.clip.ext && lc.clip.ext.perf && !ui.rec ? '<div class="dpl-btns dpl-next small">' + (clipWhy(p, lc.clip) ? '' : '<button class="modal-btn daw-small" data-pl="toPunch">&#x2702;&#xFE0F; 一部を録り直す</button>') + '<button class="modal-btn daw-small" data-pl="toQz">&#x1F3AF; 拍に合わせる</button>' + (host.go && window.UGBand ? '<button class="modal-btn daw-small" data-pl="toBand">&#x1F3B8; バンド伴奏</button>' : '') + '</div>' : '') + // §347 A46: 次にすること（画面を出ないで）
+        nextHtml(host, lc) + // §347 A46・A55: 次にすること（画面を出ないで・1 タップで）
         (reOk ? '<div class="dpl-row small">ずれを直す（弾いた記録から作りなおす・いまの補正 ' + (ui.last.re ? ui.last.re.comp : px.comp) + 'ms）<button class="modal-btn daw-small" data-pl="re:-10">&#x2212;10ms</button><button class="modal-btn daw-small" data-pl="re:10">+10ms</button></div>'
           : (ps === "edited" ? '<div class="small dpl-hint">音符を手で直したので、弦の番号とずれの補正は使いません（音はそのまま）</div>' : '')) + '</div>';
     } else if (ui.last && host.redoN() > 0) {
@@ -1551,6 +1551,22 @@
     h += takesHtml(host) + qzHtml(host) + (ui.inst !== "drum" ? crecHtml(host) : '') + genHtml(host) + (strKind() ? myHtml(host) : '') + gvHtml(host); // §347 A43・A45・A52・A54
     if (ui.msg) { h += '<div class="dpl-msg small">' + ui.msg + '</div>'; }
     h += '<div class="small dpl-hint">音は「' + esc(t ? t.name : IN().label + "（新しいトラック）") + '」の音色。MIDI の音符になるので、あとでピアノロールで直せます' + (ui.inst === "gtr" ? '（ブラッシング・ミュートの音色までは MIDI にできません）' : '') + '</div>';
+    return h + '</div>';
+  }
+  // §347 A55: 録ったあとの「次にすること」（A46 の 3 つを 1 か所に・1 タップで: もう 1 テイク・小節を録り直す・すぐ補正・次の楽器・MIDI）
+  function nextHtml(host, lc) {
+    var p = host.project(), M = DM(), c = lc.clip, x = c.ext && c.ext.perf, h, q;
+    if (ui.rec || ui.crec || c.type !== "midi" || !x) { return ""; }
+    var cw = clipWhy(p, c), tw = takeRoomWhy(c), b0 = M.tickToBar(p, c.start).bar, b1 = M.tickToBar(p, c.start + c.len - 1).bar;
+    h = '<div class="dpl-next" role="group" aria-label="次にすること"><div class="small"><b>&#x27A1;&#xFE0F; 次にすること</b></div><div class="dpl-btns">';
+    if (!cw && !tw) { h += '<button class="modal-btn daw-small" data-pl="nTake">&#x1F39E;&#xFE0F; もう 1 テイク（すぐ録る）</button>'; }
+    if (!cw) { h += '<button class="modal-btn daw-small" data-pl="toPunch">&#x2702;&#xFE0F; 一部を録り直す</button>'; }
+    h += '</div>';
+    if (!cw && !tw && b1 > b0 && b1 - b0 < 8) { h += '<div class="dpl-btns dpl-nbars small"><span class="dpl-hint">&#x2702;&#xFE0F; この小節だけ すぐ録り直す:</span>'; for (q = b0; q <= b1; q++) { h += '<button class="modal-btn daw-small" data-pl="nPunch:' + q + '" aria-label="' + q + ' 小節目だけ録り直す">' + q + '</button>'; } h += '</div>'; }
+    if (!qzWhy(p, c, false)) { h += '<div class="dpl-btns small"><span class="dpl-hint">&#x1F3AF; すぐ補正（' + esc((QZ_GRIDS.filter(function (g) { return g[0] === ui.qgrid; })[0] || ["", "16 分"])[1]) + '）:</span><button class="modal-btn daw-small" data-pl="nQz:50">50%</button><button class="modal-btn daw-small" data-pl="nQz:100">100%</button><button class="modal-btn daw-small" data-pl="toQz">細かく…</button></div>'; }
+    h += '<div class="dpl-btns small"><span class="dpl-hint">次の楽器:</span>' + INST_ORDER.filter(function (k) { return k !== ui.inst; }).map(function (k) { return '<button class="modal-btn daw-small" data-pl="nInst:' + k + '" aria-label="次は' + INST[k].label + '（新しいトラック）">' + INST[k].icon + '</button>'; }).join("") + '</div>';
+    h += '<div class="dpl-btns small">' + (host.go && window.UGBand ? '<button class="modal-btn daw-small" data-pl="toBand">&#x1F3B8; バンド伴奏</button>' : '') + (host.midiOut ? '<button class="modal-btn daw-small" data-pl="nMidi">&#x1F4E4; MIDI 書き出し</button>' : '') + '</div>';
+    if (ui.mo) { h += '<div class="small dpl-mo">&#x2705; 書き出しました: ' + esc(ui.mo.name) + '（トラック ' + ui.mo.tracks + ' 本・音符 ' + ui.mo.notes + ' 個・' + ui.mo.bytes + ' バイト）</div><div class="dpl-btns small"><button class="modal-btn daw-small" data-pl="nMidiSave">&#x1F4BE; ファイルに保存（共有）</button>' + (ui.mo.url ? '<a class="modal-btn daw-small" href="' + esc(ui.mo.url) + '" download="' + esc(ui.mo.name) + '">&#x2B07;&#xFE0F; ダウンロード</a>' : '') + '</div>' + (ui.mo.note || ''); }
     return h + '</div>';
   }
   // §346 A36: テイクの一覧（えらんでいるクリップ）
@@ -2271,6 +2287,13 @@
     if (v === "cr" && !ui.rec) { ui.comp = null; ui.compOpen = true; stopHear(host); host.render(); return true; }
     if (v === "chear" && !ui.rec) { var chc = takeCid(host), ch0 = compHear(host, chc); ui.compOpen = true; ui.msg = ch0.ok ? "" : "&#x26A0;&#xFE0F; " + esc(ch0.why); host.render(); return true; }
     if (v === "cok" && !ui.rec) { stopHear(host); var co = compApply(host, takeCid(host)); ui.compOpen = true; ui.comp = null; ui.msg = co.ok ? "&#x1F9E9; 組み合わせを テイク " + co.id + " にしました（元のテイクはそのまま・↶ で戻せます）" : "&#x26A0;&#xFE0F; " + esc(co.why); host.render(); return true; }
+    // §347 A55: 1 タップで次へ
+    if (v === "nTake" && ui.last && !ui.rec) { stopHear(host); var fN = DM().findClip(host.project(), ui.last.cid); if (fN) { ui.tid = fN.track.id; ui.cid = fN.clip.id; ui.mode = "take"; ui.conf = ""; ui.mo = null; recStart(host); } host.render(); return true; }
+    if ((m = /^nPunch:(\d+)$/.exec(v)) && ui.last && !ui.rec) { stopHear(host); var fN2 = DM().findClip(host.project(), ui.last.cid); if (fN2) { ui.tid = fN2.track.id; ui.cid = fN2.clip.id; ui.mode = "punch"; ui.pcid = fN2.clip.id; ui.prng = "bars"; ui.pbar = Number(m[1]); ui.pbars = 1; ui.conf = ""; ui.mo = null; recStart(host); } host.render(); return true; }
+    if ((m = /^nQz:(50|100)$/.exec(v)) && ui.last && !ui.rec) { stopHear(host); var nq = qzApply(host, ui.last.cid, { grid: ui.qgrid, amt: Number(m[1]), sel: null }); ui.msg = nq.ok ? "&#x1F3AF; " + m[1] + "% で拍に合わせました（かたまり " + nq.moved + " 個・いちばん大きい移動 " + nq.maxMs + "ms・↶ で戻せます。聞きくらべは「細かく…」）" : "&#x26A0;&#xFE0F; " + esc(nq.why); host.render(); return true; }
+    if ((m = /^nInst:(uke|gtr|piano|drum|bass)$/.exec(v)) && !ui.rec) { act(host, "inst:" + m[1]); ui.mode = "new"; ui.tid = ""; ui.cid = ""; ui.last = null; ui.mo = null; ui.conf = ""; ui.msg = IN().icon + " " + IN().label + "を新しいトラックに録ります（🔴 録る・⏪ あとから残すも使えます）"; host.render(); return true; }
+    if (v === "nMidi" && !ui.rec && host.midiOut) { var mo = host.midiOut(); ui.mo = mo.ok ? mo : null; ui.msg = mo.ok ? "" : "&#x26A0;&#xFE0F; " + esc(mo.why); host.render(); return true; }
+    if (v === "nMidiSave" && ui.mo && host.midiSave) { host.midiSave(function (note) { if (ui.mo) { ui.mo.note = note; } refresh(); }); return true; }
     // §347 A46: 録った直後から次へ（画面を出ないで）
     if (v === "toPunch" && ui.last && !ui.rec) { var fP = DM().findClip(host.project(), ui.last.cid); if (fP) { ui.tid = fP.track.id; ui.cid = fP.clip.id; ui.mode = "punch"; ui.pcid = ""; ui.prng = "bars"; ui.msg = "✂️ 録り直す小節を選んで「🔴 ここだけ録り直す」"; } host.render(); return true; }
     if (v === "toQz" && ui.last && !ui.rec) { var fQ = DM().findClip(host.project(), ui.last.cid); if (fQ && ui.mode !== "new") { ui.tid = fQ.track.id; ui.cid = fQ.clip.id; } ui.qzOpen = true; ui.msg = ""; host.render(); return true; }
@@ -2469,6 +2492,7 @@
     setChord: function (nm) { if (!chordOk(nm)) { return false; } ui.chord = nm; ui.auto = false; return true; },
     chordSegs: chordSegs, songSegs: songSegs, strokesIn: strokesIn, genRaw: genRaw, strumMake: strumMake, GEN_RING: GEN_RING, isComp: isComp, myPats: myPats, myPatGet: myPatGet, myPatSave: myPatSave, myPatDel: myPatDel, myPatFits: myPatFits, myPatClean: myPatClean, myPatExtract: myPatExtract, myStrokes: myStrokes, myHits: myHits, MYPAT_KEY: MYPAT_KEY, punchRange: punchRange, punchMerge: punchMerge, crecStart: crecStart, crecTick: crecTick, crecPress: crecPress, crecFinish: crecFinish, crecStop: crecStop, crecResult: crecResult, crecEdits: crecEdits, crecConfirm: crecConfirm, crecHear: crecHear, crecKey: crecKey, compCols: compCols, compBuild: compBuild, compApply: compApply, compHear: compHear, compSel: compSel, takeData: takeData, noteGroups: noteGroups, prerollOf: prerollOf, postrollOf: postrollOf, punchShadow: punchShadow, PREROLLS: PREROLLS, finishPunch: finishPunch, MODES: MODES, qzCompute: qzCompute, qzUndoCompute: qzUndoCompute, qzWrite: qzWrite, qzKind: qzKind, qzWhy: qzWhy, qzPlan: qzPlan, qzApply: qzApply, qzRemove: qzRemove, qzHear: qzHear, qzOf: qzOf, qzStep: qzStep, QZ_GRIDS: QZ_GRIDS, QZ_AMTS: QZ_AMTS, QZ_KIND: QZ_KIND, genPlan: genPlan, genPlace: genPlace, PATS: PATS, patsFor: patsFor, patOf: patOf, arpStrings: arpStrings, strokeHits: strokeHits,
     gvMake: gvMake, gvFromClip: gvFromClip, gvFromPat: gvFromPat, gvSlot: gvSlot, gvSrcs: gvSrcs, gvTargets: gvTargets, gvPlan: gvPlan, gvApply: gvApply, gvHear: gvHear, gvTemplate: gvTemplate,
+    nextHtml: nextHtml,
     retPush: retPush, retPhrase: retPhrase, retPlan: retPlan, retKeep: retKeep, retBreak: retBreak, retCount: retCount, retPlay: retPlay, retReset: retReset, RET_SEC: RET_SEC, RET_EV: RET_EV, RET_BARS: RET_BARS, RET_GAP: RET_GAP,
     buildKeys: buildKeys, buildFor: buildFor, keyOn: keyOn, keyOff: keyOff, drumHit: drumHit, chordOn: chordOn, chordOff: chordOff, susSet: susSet, pianoVoice: pianoVoice, bassTone: bassTone, chordIv: chordIv, drumPads: drumPads, QGRID: QGRID,
     INST: INST, GTR_OPEN: GTR_OPEN, CAPO_MAX: CAPO_MAX, FORM_OPEN: FORM_OPEN, chordBtns: chordBtns, formOf: formOf, capoInfo: capoInfo, gtrShapeOf: gtrShapeOf, gtrStrum: gtrStrum, gtrMidi: gtrMidi, gtrQ: gtrQ, instOfTrack: instOfTrack

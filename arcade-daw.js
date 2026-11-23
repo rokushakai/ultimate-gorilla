@@ -2403,6 +2403,8 @@
     startPlay: function (o) { return startPlay(o); },
     stopPlay: function () { if (pl) { stopPlay(false); } },
     player: function () { return pl && pl.segs && pl.segs.length ? { tag: pl.tag || null, ac: pl.ac, t0: pl.segs[0].t0, tick0: pl.segs[0].tick0, pid: pl.pid || 0, shadow: !!pl.shadow } : null; },
+    midiOut: function () { var r = midiExportNow(); return r.ok ? { ok: true, name: mx.name, bytes: r.bytes.length, url: mx.url, notes: r.info ? r.info.notes : 0, tracks: r.info ? r.info.tracks.length : 0 } : { ok: false, why: r.why || mx.msg || "書き出せませんでした" }; }, // §347 A55: 🪕 から MIDI をその場で
+    midiSave: function (cb) { if (!mx.blob) { return false; } mx.saved = ""; daSave(mx.blob, mx.name, function (r) { mx.saved = r; if (cb) { cb(fileSaveNote(r)); } }); return true; },
     tickAt: function (time) { if (!pl || !pl.segs || !pl.segs.length || !(time >= 0)) { return null; } var s0 = segFor(time); if (time < s0.t0 - 0.5) { return null; } return segTick(st.project, s0, time); }, // §347 A53: AudioContext の時刻 → 曲の tick（ループ・テンポの区間ごと）
     waiting: function () { return !!aud.playTok; },
     msg: function () { return st.msg || ""; },

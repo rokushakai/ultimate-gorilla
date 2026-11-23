@@ -2224,3 +2224,11 @@ button.daw-pos[data-act="goBar"] { min-width: 64px; min-height: 36px; background
 .dpl-ret { border: 1px dashed #636e72; border-radius: 8px; padding: 4px 8px; }
 .dpl-ret .modal-btn { min-height: 44px; }
 .dpl-retn { font-weight: bold; color: #ffd166; }
+/* §347 A55: 録ったあとの「次にすること」 */
+.dpl-next { border-top: 1px dashed #636e72; padding-top: 4px; }
+.dpl-next .modal-btn { min-height: 44px; min-width: 44px; }
+.dpl-next .dpl-btns { flex-wrap: wrap; align-items: center; }
+.dpl-nbars .modal-btn { min-width: 44px; padding-left: 6px; padding-right: 6px; }
+.dpl-mo { color: #55efc4; }
+.dpl-next .dpl-btns.small .modal-btn { flex: 1 1 0; }
+.dpl-next .dpl-btns.small .dpl-hint { flex: 0 0 100%; }
