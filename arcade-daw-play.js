@@ -838,6 +838,8 @@
       if (mg.notes.length > maxNotes()) { why = "音符が多すぎます"; break; }
       var I3 = INST[r.take.inst] || INST.uke, pass = { raw: r.loop ? raws[nonEmpty[k]] : r.take.ev, comp: Math.round(comp), auto: Math.round(r.auto), tun: tunOf(r.take), inst: r.take.inst, kind: r.take.kind, quant: r.take.quant, off: offA, len: offB - offA };
       var pf = { v: 2, inst: bx && bx.inst && bx.inst !== I3.id ? "mix" : I3.id, tun: tunOf(r.take), src: "live", str: mg.str, passes: [pass], comp: Math.round(comp), auto: Math.round(r.auto), sig: sigOf(M.cleanNotes(mg.notes)), punch: { a: offA, b: offB } };
+      var qmv = qzCarry(bx && bx.qz, mg.notes, function (n) { return n[0] < offA || n[0] >= offB; }); // 範囲の外は前のテイクの音 ＝ その補正の記録も持ってくる
+      if (qmv.length) { pf.qz = qzCarried(bx.qz, qmv, now); }
       var mt0 = mtOf(c), nid = mt0 && mtValid(mt0) ? freeId(mt0) : "B";
       var rt = addTake(c, mg.notes, pf, ("テイク " + nid + "（" + b0 + (b1 > b0 ? "〜" + b1 : "") + " 小節を録り直し）" + (early && r.loop && k === nonEmpty.length - 1 ? "（途中まで）" : "")).substring(0, 40), now);
       if (!rt.ok) { why = rt.why; break; }
@@ -857,6 +859,15 @@
   function qzStep(p, tick, g) { var M = DM(), mt = M.meterAt(p, tick), PPQ = M.PPQ; if (g === "4") { return isComp(mt) ? PPQ * 3 / 2 : Math.round(PPQ * 4 / (mt.den || 4)); } if (g === "8") { return PPQ / 2; } if (g === "8t") { return Math.round(PPQ / 3); } return PPQ / 4; }
   function qzOf(c) { var x = c && c.ext && c.ext.perf, q = x ? x.qz : (c && c.ext ? c.ext.qz : null); return isObj(q) && (q.v === 2 ? isArr(q.moves) : isArr(q.orig)) ? q : null; }
   function qzPut(c, rec) { var x = c.ext.perf; if (x) { if (rec) { x.qz = rec; } else { delete x.qz; } } else if (rec) { c.ext.qz = rec; } else { delete c.ext.qz; } }
+  // 前のテイクの補正の記録（v2）のうち、新しい音符に持ってきた音（補正後の位置と高さが同じ・keep が真）の分 → moves
+  //   境目で短くした音は外しても短いまま（重ならない）。A54 の強さの前後（7 個目まで）も写す。§347 A44 ✂️・A51 🧩・➕ 重ねる で、新しいテイクでも「補正を外す」が使えるように
+  function qzCarry(q, notes, keep) {
+    var out = [];
+    if (!isObj(q) || q.v !== 2 || !isArr(q.moves)) { return out; }
+    notes.forEach(function (n, i) { if (keep && !keep(n, i)) { return; } q.moves.forEach(function (m) { if (m[0] === n[0] && m[1] === n[2]) { var mv = [m[0], m[1], m[2], n[1], n[1] === m[3] ? m[4] : n[1]]; if (m.length >= 7) { mv.push(m[5], m[6]); } out.push(mv); } }); });
+    return out;
+  }
+  function qzCarried(q, moves, now) { var r = { v: 2, grid: q.grid, amt: q.amt, at: now, moves: moves }; if (q.gv) { r.gv = q.gv; } return r; }
   function qzKind(p, t, c) {
     var M = DM(), x = c && c.ext && c.ext.perf, k = x && x.inst ? (x.inst === "mix" ? "uke" : x.inst) : "";
     if (k && INST[k]) { return INST[k].kind === "str" ? "str" : (k === "piano" ? "keys" : (k === "drum" ? "drum" : "bass")); }
@@ -1209,7 +1220,7 @@
     // 演奏の情報（弦の番号・A48 の補正の記録のうち、持ってきた音の分）
     var insts = {}, moves = [];
     Object.keys(srcs).forEach(function (id) { var pf = srcs[id].perf; if (pf && pf.inst) { insts[pf.inst] = 1; } });
-    out.forEach(function (it) { var q = srcs[it.take].qz; if (!q) { return; } q.moves.forEach(function (m) { if (m[0] === it.n[0] && m[1] === it.n[2]) { moves.push([m[0], m[1], m[2], it.n[1], it.n[1] === m[3] ? m[4] : it.n[1]]); } }); }); // 境目で短くした音は、外しても短いまま（重ならない）
+    out.forEach(function (it) { moves = moves.concat(qzCarry(srcs[it.take].qz, [it.n])); }); // 境目で短くした音は、外しても短いまま（重ならない）・A54 の強さの前後も
     var ik = Object.keys(insts), base = srcs[sel[0]].perf || {}, notes = out.map(function (x) { return x.n; });
     var perf = { v: 2, inst: ik.length === 1 ? ik[0] : (ik.length ? "mix" : "uke"), tun: base.tun || "", src: "live", str: out.map(function (x) { return x.s; }), passes: [], comp: Math.round(Number(base.comp) || 0), auto: Math.round(Number(base.auto) || 0), sig: "", cmp: { unit: unit === "beat" ? "beat" : "bar", sel: sel.slice() } };
     if (moves.length) { perf.qz = { v: 2, grid: "16", amt: 0, at: Date.now(), moves: moves }; }
@@ -2122,12 +2133,15 @@
     if (!added) { return { ok: false, why: "足す音がありませんでした（同じ所に同じ高さの音がすでにあります）" }; }
     if (res.notes.length > maxNotes()) { return { ok: false, why: "音符が多すぎます（" + maxNotes() + " 個まで）" }; }
     var oldPs = passesOfPerf(c), newPs = passes.map(function (x) { var y = copy(x); y.off = dt; return y; });
-    var snap = host.snap(), basePerf = c.ext && c.ext.perf !== undefined ? copy(c.ext.perf) : undefined;
+    var snap = host.snap(), basePerf = c.ext && c.ext.perf !== undefined ? copy(c.ext.perf) : undefined, bq = qzOf(c) ? copy(qzOf(c)) : null;
     try {
       var cn = M.cleanNotes(res.notes);
       if (JSON.stringify(cn) !== JSON.stringify(res.notes)) { throw new Error("order"); }
       c.notes = cn; if (!c.ext) { c.ext = {}; }
       c.ext.perf = perfMake2(tunOf(r.take), res, oldPs.concat(newPs), comp, r.auto);
+      var had = {}; base.notes.forEach(function (n) { had[n[0] + ":" + n[2]] = 1; });
+      var dmv = qzCarry(bq, cn, function (n) { return had[n[0] + ":" + n[2]] === 1; }); // いまの音符の補正の記録は残す（足した音には付けない）
+      if (dmv.length) { c.ext.perf.qz = qzCarried(bq, dmv, Date.now()); }
     } catch (e) { host.restore(snap); return { ok: false, why: "重ねられませんでした（" + (e && e.message ? e.message : e) + "）" }; }
     host.commit(snap, "", f.track.id, c.id);
     return { ok: true, cid: c.id, tid: f.track.id, text: "「" + ((c.ext && c.ext.name) || "クリップ") + "」に音符 " + added + " 個を重ねました（いまの音符 " + base.notes.length + " 個はそのまま" + (cut ? "・同じ高さで重なる " + cut + " 個は、新しい音の頭で止めました" : "") + (dropped ? "・同じ所の同じ音 " + dropped + " 個は足しませんでした" : "") + "）",
