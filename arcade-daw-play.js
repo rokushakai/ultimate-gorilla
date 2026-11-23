@@ -678,7 +678,7 @@
   function prefsSave() { try { var ls = window.localStorage; if (ls) { ls.setItem(PREF_KEY, JSON.stringify({ lowG: ui.lowG, manual: ui.manual, inst: ui.inst, capo: ui.capo, cmode: ui.cmode })); } } catch (e) {} }
 
   // ---------- パネル ----------
-  var ui = { tid: "", lowG: false, manual: 0, chord: "C", auto: true, rec: null, msg: "", last: null, outs: [null, null, null, null, null, null], host: null, ptr: {}, mode: "new", cid: "", loop: false, hear: null, conf: "", inst: "uke", capo: 0, cmode: "snd", gsrc: "song", gcid: "", gpat: "folk", genOpen: false, myOpen: false, myCid: "", myBar: 1, myBars: 1, myName: "", myDel: "", prng: "bars", pbar: 1, pbars: 1, pcid: "", proll: 1, poroll: 0, cunit: "bar", comp: null, compOpen: false, crec: null, cres: null, ckOpen: false, ckbar: 1, ckbars: 8, ckloop: false, ckunit: "bar", cover: "empty", cclip: true, ckdone: false, qzOpen: false, qgrid: "16", qamt: 50, qconf: "", qsel: "all", qb0: 1, qb1: 1, qcid: "", pplay: false, quant: true, held: {}, sus: false, susHeld: [], oct: 4 };
+  var ui = { tid: "", lowG: false, manual: 0, chord: "C", auto: true, rec: null, msg: "", last: null, outs: [null, null, null, null, null, null], host: null, ptr: {}, mode: "new", cid: "", loop: false, hear: null, conf: "", inst: "uke", capo: 0, cmode: "snd", gsrc: "song", gcid: "", gpat: "folk", genOpen: false, myOpen: false, myCid: "", myBar: 1, myBars: 1, myName: "", myDel: "", prng: "bars", pbar: 1, pbars: 1, pcid: "", proll: 1, poroll: 0, cunit: "bar", comp: null, compOpen: false, crec: null, cres: null, ckOpen: false, ckbar: 1, ckbars: 8, ckloop: false, ckunit: "bar", cover: "empty", cclip: true, ckdone: false, qzOpen: false, qgrid: "16", qamt: 50, qconf: "", qsel: "all", qb0: 1, qb1: 1, qcid: "", pplay: false, quant: true, held: {}, sus: false, susHeld: [], oct: 4, ret: null, retTok: null };
   function IN() { return INST[ui.inst] || INST.uke; }
   // いまの楽器でコードが弾けるか（押さえ方がある）
   function chordOk(nm) { if (ui.inst === "gtr") { return !!gtrShapeOf(nm, 0); } if (ui.inst === "uke") { return !!shapeOf(nm); } var c = C(); try { return !!(c && nm && c.parse(String(nm))); } catch (e) { return false; } }
@@ -1410,6 +1410,7 @@
     } else {
       var rl = ui.mode === "dub" ? "&#x1F534; 重ねて録る" : (ui.mode === "punch" ? "&#x1F534; ここだけ録り直す" : ui.mode === "take" ? "&#x1F534; 別テイクを録る" : "&#x1F534; 録る");
       h += '<div class="dpl-btns"><button class="modal-btn dpl-rec" data-pl="rec"' + (pn.ok ? '' : ' disabled') + '>' + rl + (pn.ok ? '（' + rangeText(host, pn) + '）' : '') + '</button></div>';
+      h += retHtml(host); // §347 A53
     }
     // 設定
     h += '<details class="dpl-set"><summary>&#x2699;&#xFE0F; ' + (ui.inst === "gtr" ? 'カポ（' + (ui.capo ? ui.capo : 'なし') + '・' + (formMode() ? '形で' : '鳴る音で') + '）・' : (ui.inst === "uke" ? 'チューニング・' : '')) + 'ずれの補正</summary><div class="dpl-row small">' + (!strKind() ? '' : ui.inst === "gtr" ?
@@ -1541,6 +1542,8 @@
     if (!host || !root || !root.querySelector) { return; }
     var el = root.querySelector(".dpl-pos");
     if (el && ui.rec) { var tx = posText(host); if (el.innerHTML !== tx) { el.innerHTML = tx; } }
+    var rn = root.querySelector(".dpl-retn"), rb = root.querySelector(".dpl-retb"); // §347 A53: 控えの数
+    if (rn && !ui.rec) { var c9 = retCount(host), t9 = c9 ? c9 + " 音" : ""; if (rn.innerHTML !== t9) { rn.innerHTML = t9; if (rb) { rb.disabled = !c9 || !!ui.crec; } } }
     if (ui.auto && host.playing()) {
       var nm = songChordAt(host, tick);
       if (nm && nm !== ui.chord && chordOk(nm)) { setChord(root, nm); }
@@ -1581,6 +1584,7 @@
     sound(host, s, m, v, tAudio);
     var r = ui.rec;
     if (r && (r.state === "count" || r.state === "rec")) { var rel = relSec(host, tAudio); if (rel !== null) { takeHit(r.take, s, m, v, rel); } }
+    else if (!r) { retPush(host, s, m, v, tAudio, null); } // §347 A53
     return true;
   }
   // AudioContext の時刻 → 録りはじめの小節の頭からの秒（A36: 録りはじめの時刻 r.t0 から。くり返しでも同じ時計）
@@ -1639,6 +1643,7 @@
   function relNote(host, h, t) {
     if (!h) { return; }
     if (h.snd && h.snd.g) { try { var t1 = Math.max(h.snd.ac.currentTime, t || 0); h.snd.g.gain.setValueAtTime(1, t1); h.snd.g.gain.setTargetAtTime(0, t1, 0.06); } catch (e) {} }
+    if (h.ret && host && typeof t === "number") { h.ret.d = r4(Math.max(0.03, t - h.ret.t)); } // §347 A53: 控えの長さ
     var r = ui.rec;
     if (r && h.tok === r.tok && h.idx >= 0 && r.take.ev[h.idx] && host) { var rel = relSec(host, t); if (rel !== null) { r.take.ev[h.idx][3] = r4(Math.max(0, rel - r.take.ev[h.idx][0])); r.take.rev = (r.take.rev || 0) + 1; } }
   }
@@ -1656,7 +1661,7 @@
   function keyOn(host, id, m, v, t) {
     if (m === null || m === undefined || !(m >= 0)) { return false; }
     if (ui.held[id]) { keyOff(host, id, t); }
-    ui.held[id] = { m: m, snd: keySound(host, m, v, t), idx: recKey(host, m, v, t, -1), tok: ui.rec ? ui.rec.tok : null };
+    ui.held[id] = { m: m, snd: keySound(host, m, v, t), idx: recKey(host, m, v, t, -1), tok: ui.rec ? ui.rec.tok : null, ret: ui.rec ? null : retPush(host, -1, m, v, t, -1) }; // §347 A53
     return true;
   }
   function keyOff(host, id, t) {
@@ -1670,7 +1675,7 @@
   // 押している音を全部はなす（楽器の切りかえ・ページが隠れた。録っていれば長さもそこまで）
   function releaseHeld(host, t) { var hl = ui.held, k; ui.held = {}; for (k in hl) { if (hl.hasOwnProperty(k)) { relNote(host, hl[k], t); } } }
   function susSet(host, on, t) { ui.sus = !!on; if (!ui.sus) { var l = ui.susHeld, k; ui.susHeld = []; for (k = 0; k < l.length; k++) { relNote(host, l[k], t); } } return ui.sus; }
-  function drumHit(host, m, v, t) { var ok = host.drumTo ? host.drumTo(m, t, v, ui.tid) : false; recKey(host, m, v, t, 0); return ok; }
+  function drumHit(host, m, v, t) { var ok = host.drumTo ? host.drumTo(m, t, v, ui.tid) : false; recKey(host, m, v, t, 0); if (!ui.rec) { retPush(host, -1, m, v, t, 0); } return ok; } // §347 A53
   // 和音のボタン（ピアノ）: 押しているあいだ鳴らす
   function chordOn(host, id, nm, v, t) { var l = pianoVoice(nm), k; for (k = 0; k < l.length; k++) { keyOn(host, id + ":" + k, l[k], v, t + k * 0.004); } return l.length; }
   function chordOff(host, id, t) { var k, n = 0; for (k in ui.held) { if (ui.held.hasOwnProperty(k) && k.indexOf(id + ":") === 0) { keyOff(host, k, t); n++; } } return n; }
@@ -1704,6 +1709,108 @@
     if (!rc || !(rc.height > 0) || typeof ev.clientY !== "number") { return drum ? 0.85 : 0.8; }
     if (drum) { var dx = (ev.clientX - (rc.left + rc.width / 2)) / (rc.width / 2), dy = (ev.clientY - (rc.top + rc.height / 2)) / (rc.height / 2); return r3(Math.max(0.35, Math.min(1, 1 - 0.55 * Math.min(1, Math.sqrt(dx * dx + dy * dy))))); }
     return r3(Math.max(0.35, Math.min(1, 0.45 + 0.55 * (ev.clientY - rc.top) / rc.height)));
+  }
+
+  // ---------- §347 A53: ⏪ あとから録る（🔴 を押し忘れても、再生中に弾いた直前の演奏を MIDI に）----------
+  //   控え ＝ メモリだけ（保存しない）。1 音 ＝ { p 再生の番号, k 曲の tick（再生の時計とテンポマップ）, t AudioContext の秒, s 弦（鍵盤・ドラム −1）, m 高さ, v 強さ, d 長さの秒（押したまま −1・ドラム 0・弦 null）}
+  //   作り方は A36 と同じ（buildFor・perfMake・host.place）。いまの曲・クリップは変えない（重なるなら新しいトラック）
+  var RET_SEC = 300, RET_EV = 6000, RET_BARS = 32, RET_GAP = 4;
+  function retKey() { return [ui.inst, ui.lowG ? 1 : 0, ui.capo, formMode() ? "f" : "s", ui.quant ? 1 : 0].join(":"); }
+  function retReset(host) { ui.ret = { key: retKey(), pj: host ? host.project() : null, ev: [], brk: [], usedT: -Infinity, prevUsed: -Infinity, lastCid: "", tk: takeNew(ui.lowG, ui.inst, ui.capo, ui.quant, formMode() ? "form" : ""), drop: 0 }; return ui.ret; }
+  // 控えに書くか（DAW が鳴っている・🔴 で録っていない・試聴の影の曲ではない）
+  function retPlayer(host) {
+    if (ui.rec || ui.crec || !host || !host.player || !host.tickAt) { return null; }
+    var P = host.player();
+    if (!P || P.shadow || !(P.tag === null || (ui.retTok && P.tag === ui.retTok))) { return null; }
+    return P;
+  }
+  function retPush(host, s, m, v, t, d) {
+    var P = retPlayer(host);
+    if (!P || !(m >= 0 && m <= 127) || typeof t !== "number" || !isFinite(t)) { return null; }
+    var k = host.tickAt(t);
+    if (k === null || !isFinite(k)) { return null; }
+    var R = ui.ret;
+    if (!R || R.key !== retKey() || R.pj !== host.project()) { R = retReset(host); } // 楽器・チューニング・曲を変えたら空に
+    var lim = t - RET_SEC;
+    if (R.ev.length && R.ev[0].t < lim) { var cut = 0; while (cut < R.ev.length && R.ev[cut].t < lim) { cut++; } R.ev.splice(0, cut); R.drop += cut; }
+    if (R.ev.length >= RET_EV) { R.ev.splice(0, R.ev.length - RET_EV + 1); R.drop++; }
+    var e = { p: P.pid || 0, k: k, t: t, s: s, m: Math.round(m), v: r3(Math.max(0.05, Math.min(1, Number(v) || 0.8))), d: d };
+    R.ev.push(e);
+    return e;
+  }
+  // 画面が隠れた・アプリを切りかえた（iPhone の画面ロック・Safari が止まる）→ そこで区切る（押していた音は releaseHeld ではなす）
+  function retBreak(host) { var R = ui.ret, ac = host && host.ac ? host.ac() : null; if (R && ac) { R.brk.push(ac.currentTime); if (R.brk.length > 64) { R.brk.shift(); } } }
+  // まだ残していない、いちばん新しい再生の、いちばん新しいひとつながり（ループで頭に戻る・RET_GAP 秒より長い休み・区切りで分ける）
+  function retPhrase(host) {
+    var R = ui.ret, p = host.project(), M = DM();
+    if (!R || R.pj !== p || R.key !== retKey()) { return { ok: false, why: "まだ控えがありません（▶ 伴奏を鳴らして弾くと、ここに残せます）" }; }
+    if (R.lastCid && !M.findClip(p, R.lastCid)) { R.usedT = R.prevUsed; R.lastCid = ""; } // ↶ で消した → もう一度残せる
+    var ev = R.ev.filter(function (e) { return e.t > R.usedT; });
+    if (!ev.length) { return { ok: false, why: R.ev.length ? "直前の演奏は、もう残しました（そのあと弾いた音がありません）" : "まだ控えがありません（▶ 伴奏を鳴らして弾くと、ここに残せます）" }; }
+    var pid = ev[ev.length - 1].p, i;
+    ev = ev.filter(function (e) { return e.p === pid; }).map(function (e, j) { return { e: e, j: j }; });
+    ev.sort(function (x, y) { return x.e.t - y.e.t || x.j - y.j; });
+    ev = ev.map(function (x) { return x.e; });
+    var st0 = 0, endT = ev[0].t + Math.max(0, ev[0].d || 0);
+    for (i = 1; i < ev.length; i++) {
+      var a0 = ev[i - 1], b0 = ev[i], brk = R.brk.some(function (z) { return z > a0.t && z <= b0.t; });
+      if (b0.k < a0.k - M.PPQ || b0.t - endT > RET_GAP || brk) { st0 = i; endT = b0.t; } // ループで頭に戻った・長い休み・画面が隠れた
+      endT = Math.max(endT, b0.t + Math.max(0, b0.d || 0));
+    }
+    return { ok: true, ev: ev.slice(st0), pid: pid };
+  }
+  // 残す計画（曲は変えない）→ { ok, a, b, res, raw, tk, comp, n, lastT }
+  function retPlan(host) {
+    var ph = retPhrase(host);
+    if (!ph.ok) { return ph; }
+    var p = host.project(), M = DM(), R = ui.ret, comp = host.autoLat() + ui.manual, cs = comp / 1000, ev = ph.ev, i;
+    function heard(k) { var s0 = M.tickToSec(p, Math.max(0, k)) - cs; return s0 > 0 ? M.secToTick(p, s0) : 0; } // 遅れを引いた曲の位置
+    var k0 = Infinity, k1 = -Infinity;
+    for (i = 0; i < ev.length; i++) { var hk = heard(ev[i].k), dur = ev[i].d > 0 ? ev[i].d : (ev[i].s >= 0 ? 0.5 : 0.05), ek = M.secToTick(p, M.tickToSec(p, hk) + dur); k0 = Math.min(k0, hk); k1 = Math.max(k1, ek); }
+    var bar0 = M.tickToBar(p, Math.max(0, Math.round(k0))).bar - 1, bar1 = M.tickToBar(p, Math.max(0, Math.round(k1) - 1)).bar, cut = false;
+    if (bar1 - bar0 > RET_BARS) { bar0 = bar1 - RET_BARS; cut = true; }
+    var a = M.barToTick(p, bar0), b = M.barToTick(p, Math.max(bar0 + 1, bar1)), base = M.tickToSec(p, a), tk = copy(R.tk), raw = [];
+    for (i = 0; i < ev.length; i++) {
+      var e = ev[i], rel = r4(M.tickToSec(p, Math.max(0, e.k)) - base);
+      if (tk.kind === "str") { if (e.s >= 0) { raw.push([rel, e.s, e.m, e.v]); } }
+      else { raw.push([rel, e.m, e.v, tk.kind === "drum" ? 0 : (e.d > 0 ? r4(e.d) : -1)]); }
+    }
+    var res = buildFor(p, raw, a, b, comp, tk);
+    if (!res.notes.length) { return { ok: false, why: "音符にできる音がありませんでした（曲は変えていません）" }; }
+    if (res.notes.length > maxNotes()) { return { ok: false, why: "音符が多すぎます（" + maxNotes() + " 個まで）" }; }
+    return { ok: true, a: a, b: b, res: res, raw: raw, tk: tk, comp: comp, n: ev.length, lastT: ev[ev.length - 1].t, bars: M.tickToBar(p, b - 1).bar - M.tickToBar(p, a).bar + 1, cut: cut };
+  }
+  // ⏪ 直前の演奏を残す（新しいクリップ・↶ 1 回）
+  function retKeep(host) {
+    if (ui.rec || ui.crec) { return { ok: false, why: "録っているあいだはできません" }; }
+    var pl0 = retPlan(host);
+    if (!pl0.ok) { return pl0; }
+    var R = ui.ret, I1 = INST[pl0.tk.inst] || INST.uke, perf = perfMake(pl0.tk.lowG, pl0.res, pl0.raw, pl0.comp, host.autoLat(), pl0.tk);
+    perf.ret = 1; // あとから録った印（記録だけ）
+    var pr = host.place({ tid: ui.tid, a: pl0.a, len: pl0.b - pl0.a, notes: pl0.res.notes, perf: perf, name: "⏪ " + clipName(pl0.tk), preset: I1.preset, tname: I1.track, drum: I1.kind === "drum" });
+    if (!pr.ok) { return pr; }
+    R.prevUsed = R.usedT; R.usedT = pl0.lastT; R.lastCid = pr.cid;
+    var p = host.project(), M = DM();
+    ui.tid = pr.tid || ui.tid; ui.cid = pr.cid;
+    ui.last = { cid: pr.cid, moved: !!pr.moved, mode: "ret", text: "⏪ 直前の演奏（" + M.tickToBar(p, pl0.a).bar + "〜" + M.tickToBar(p, pl0.b - 1).bar + " 小節・音符 " + pl0.res.notes.length + " 個）を新しいクリップにしました" + (pr.moved ? "（いまのクリップと重なるので、新しいトラックに）" : "") + (pl0.cut ? "（長いので最後の " + RET_BARS + " 小節）" : "") + "。↶ で消せます", re: null };
+    return { ok: true, cid: pr.cid, tid: pr.tid, notes: pl0.res.notes.length, a: pl0.a, b: pl0.b };
+  }
+  function retCount(host) { var R = ui.ret; if (!R || !host || R.pj !== host.project() || R.key !== retKey()) { return 0; } var n = 0, i; for (i = R.ev.length - 1; i >= 0 && R.ev[i].t > R.usedT; i--) { n++; } return n; }
+  // ▶ 伴奏を鳴らす（録らない・ふつうの再生と同じ位置・ループ）／⏹
+  function retPlay(host) {
+    if (ui.rec || ui.crec) { return { ok: false, why: "録っているあいだはできません" }; }
+    if (host.playing()) { stopHear(host); host.stopPlay(); return { ok: true, stopped: true }; }
+    stopHear(host); ui.retTok = {};
+    if (!host.startPlay({ tag: ui.retTok })) { return { ok: false, why: host.msg() || "鳴らせませんでした" }; }
+    return { ok: true };
+  }
+  function retHtml(host) {
+    if (ui.rec) { return ""; }
+    var n = retCount(host), on = host.playing(), dis = ui.crec ? ' disabled' : '';
+    return '<div class="dpl-ret" role="group" aria-label="あとから録る"><div class="dpl-btns">' +
+      '<button class="modal-btn daw-small" data-pl="rplay"' + dis + '>' + (on ? '&#x23F9;&#xFE0F; 止める' : '&#x25B6;&#xFE0F; 伴奏を鳴らす（録らない）') + '</button>' +
+      '<button class="modal-btn daw-small dpl-retb" data-pl="rkeep"' + (n ? dis : ' disabled') + '>&#x23EA; 直前の演奏を残す <span class="dpl-retn">' + (n ? n + ' 音' : '') + '</span></button></div>' +
+      '<div class="small dpl-hint">&#x23EA; 鳴らしながら弾いた音は、🔴 を押していなくても覚えています（最大 ' + (RET_SEC / 60) + ' 分・' + RET_EV + ' 音・この端末のメモリだけ）。画面を消す・アプリを切りかえると、そこで区切ります</div></div>';
   }
 
   // ---------- 録る ----------
@@ -2012,6 +2119,8 @@
     if ((m = /^cmode:(snd|form)$/.exec(v)) && !ui.rec) { ui.cmode = m[1]; prefsSave(); host.render(); return true; } // A37 実機 QA: 切りかえても鳴る音（ui.chord）と録った音符は変えない
     if (v === "dn" || v === "up") { var ac = host.ac(); if (ac) { strumAt(host, v === "dn" ? "down" : "up", evTime(ac, ev), 0.8); } return true; }
     if (v === "rec") { recStart(host); host.render(); return true; }
+    if (v === "rplay") { var rp = retPlay(host); ui.msg = rp.ok ? "" : "&#x26A0;&#xFE0F; " + esc(rp.why); host.render(); return true; } // §347 A53
+    if (v === "rkeep") { stopHear(host); var rk = retKeep(host); ui.msg = rk.ok ? "" : "&#x26A0;&#xFE0F; " + esc(rk.why) + (rk.why && rk.why.indexOf("曲は変えていません") < 0 ? "（曲は変えていません）" : ""); host.render(); return true; }
     if (v === "stop") { if (ui.rec && ui.rec.state !== "wait") { finish(true); } else { cancel(); } return true; }
     if (v === "cancel") { cancel(); return true; }
     if ((m = /^mode:(new|dub|take|punch)$/.exec(v)) && !ui.rec) { ui.mode = m[1]; ui.conf = ""; ui.msg = ""; host.render(); return true; }
@@ -2211,7 +2320,7 @@
       var gup = function (ev) { var h0 = ui.host; if (!h0) { return; } var id = "k" + (ev.pointerId === undefined ? "m" : ev.pointerId), ac = h0.ac(), t = ac ? ac.currentTime : 0; keyOff(h0, id, t); chordOff(h0, "c" + id, t); };
       window.document.addEventListener("pointerup", gup); window.document.addEventListener("pointercancel", gup);
       // 一括検証 C: アプリの切りかえ・画面を消した（指をはなした知らせが来ないことがある）→ 押している音をはなす
-      var hide = function () { var h1 = ui.host; if (!h1) { return; } var ac1 = h1.ac(); releaseHeld(h1, ac1 ? ac1.currentTime : 0); ui.ptr = {}; };
+      var hide = function () { var h1 = ui.host; if (!h1) { return; } var ac1 = h1.ac(); releaseHeld(h1, ac1 ? ac1.currentTime : 0); ui.ptr = {}; retBreak(h1); }; // §347 A53: そこで区切る
       window.document.addEventListener("visibilitychange", function () { if (window.document.hidden) { hide(); } });
       if (window.addEventListener) { window.addEventListener("pagehide", hide); }
     }
@@ -2231,6 +2340,7 @@
     ui: function () { return ui; }, busy: function () { return ui.rec ? ui.rec.tok : null; }, rec: function () { return ui.rec; },
     setChord: function (nm) { if (!chordOk(nm)) { return false; } ui.chord = nm; ui.auto = false; return true; },
     chordSegs: chordSegs, songSegs: songSegs, strokesIn: strokesIn, genRaw: genRaw, strumMake: strumMake, GEN_RING: GEN_RING, isComp: isComp, myPats: myPats, myPatGet: myPatGet, myPatSave: myPatSave, myPatDel: myPatDel, myPatFits: myPatFits, myPatClean: myPatClean, myPatExtract: myPatExtract, myStrokes: myStrokes, myHits: myHits, MYPAT_KEY: MYPAT_KEY, punchRange: punchRange, punchMerge: punchMerge, crecStart: crecStart, crecTick: crecTick, crecPress: crecPress, crecFinish: crecFinish, crecStop: crecStop, crecResult: crecResult, crecEdits: crecEdits, crecConfirm: crecConfirm, crecHear: crecHear, crecKey: crecKey, compCols: compCols, compBuild: compBuild, compApply: compApply, compHear: compHear, compSel: compSel, takeData: takeData, noteGroups: noteGroups, prerollOf: prerollOf, postrollOf: postrollOf, punchShadow: punchShadow, PREROLLS: PREROLLS, finishPunch: finishPunch, MODES: MODES, qzCompute: qzCompute, qzUndoCompute: qzUndoCompute, qzWrite: qzWrite, qzKind: qzKind, qzWhy: qzWhy, qzPlan: qzPlan, qzApply: qzApply, qzRemove: qzRemove, qzHear: qzHear, qzOf: qzOf, qzStep: qzStep, QZ_GRIDS: QZ_GRIDS, QZ_AMTS: QZ_AMTS, QZ_KIND: QZ_KIND, genPlan: genPlan, genPlace: genPlace, PATS: PATS, patsFor: patsFor, patOf: patOf, arpStrings: arpStrings, strokeHits: strokeHits,
+    retPush: retPush, retPhrase: retPhrase, retPlan: retPlan, retKeep: retKeep, retBreak: retBreak, retCount: retCount, retPlay: retPlay, retReset: retReset, RET_SEC: RET_SEC, RET_EV: RET_EV, RET_BARS: RET_BARS, RET_GAP: RET_GAP,
     buildKeys: buildKeys, buildFor: buildFor, keyOn: keyOn, keyOff: keyOff, drumHit: drumHit, chordOn: chordOn, chordOff: chordOff, susSet: susSet, pianoVoice: pianoVoice, bassTone: bassTone, chordIv: chordIv, drumPads: drumPads, QGRID: QGRID,
     INST: INST, GTR_OPEN: GTR_OPEN, CAPO_MAX: CAPO_MAX, FORM_OPEN: FORM_OPEN, chordBtns: chordBtns, formOf: formOf, capoInfo: capoInfo, gtrShapeOf: gtrShapeOf, gtrStrum: gtrStrum, gtrMidi: gtrMidi, gtrQ: gtrQ, instOfTrack: instOfTrack
   };

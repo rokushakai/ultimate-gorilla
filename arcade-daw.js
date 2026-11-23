@@ -60,7 +60,7 @@
   // 時計は AudioContext（UGMelody.audio.ctx の 1 つだけ）。25ms ごとに LOOK 秒先までの音を AudioContext の時刻で予約する（いまのシーケンサーと同じ）
   // 区間 seg = { t0（AudioContext の秒）, tick0 }: 曲の tick → 時刻 = t0 ＋ 秒(tick) − 秒(tick0)。ループで頭に戻る・BPM を変えたら区間を足す
   var LOOK = 0.3, PUMP_MS = 25, START_LEAD = 0.08, TAIL_MS = 4000; // 9B-18: LOOK 0.12 → 0.3 秒（メインスレッドが約 0.27 秒止まっても予約が間に合う。間に合わない音は同じ瞬間にまとめて鳴り、重なってピークが上がる）
-  var pl = null, plLog = []; // pl: 再生中の状態。plLog: 予約した音の記録（テスト・確かめ用・最新 400 個）
+  var pl = null, plLog = [], plSeq = 0; // §347 A53: plSeq ＝ 再生ごとの番号（あとから録るの控えを再生ごとに分ける）。 pl: 再生中の状態。plLog: 予約した音の記録（テスト・確かめ用・最新 400 個）
   function SE() { var e = window.UGSynthEngine; return e && e.API === 1 ? e : null; }
   function XM() { return window.UGXmas || null; } // §343: 🎄 クリスマス制作（arcade-daw-xmas.js）
   function segTime(p, seg, tick) { var M = DM(); return seg.t0 + M.tickToSec(p, tick) - M.tickToSec(p, seg.tick0); }
@@ -801,7 +801,7 @@
     var E = SE(); if (E && E.setTempo) { try { E.setTempo(M.bpmAt(p, from)); } catch (e2) {} }
     var dl0 = Math.max(0, Number(opts.delay) || 0), pf0 = perfNow(), ct0 = ac.currentTime;
     pl = { ac: ac, mix: {}, segs: [{ t0: ct0 + START_LEAD + dl0, tick0: from, fresh: true }], cur: from, loop: loop, la: a, segEnd: b, endAt: 0, pass: 0, timer: null, raf: null, clip: clip,
-      opts: { a: a, b: b, loop: loop, clip: clip, fixedB: opts.b !== undefined, hum: opts.hum || null, mix: opts.mix || null }, frz: frzSet(p), muteClip: opts.muteClip || null, shadow: opts.shadow || null, late: { n: 0, max: 0 }, prep: [], start: null, tag: opts.tag || null }; // 9B（§346 A35: tag ＝ 弾いて録る録音の伴奏の印）-18: late ＝ 遅れた音・9B-19: prep ＝ 準備のあいだ後回しにする時刻の予約
+      opts: { a: a, b: b, loop: loop, clip: clip, fixedB: opts.b !== undefined, hum: opts.hum || null, mix: opts.mix || null }, frz: frzSet(p), muteClip: opts.muteClip || null, shadow: opts.shadow || null, late: { n: 0, max: 0 }, prep: [], start: null, tag: opts.tag || null, pid: ++plSeq }; // 9B（§346 A35: tag ＝ 弾いて録る録音の伴奏の印）-18: late ＝ 遅れた音・9B-19: prep ＝ 準備のあいだ後回しにする時刻の予約
     for (i = 0; i < p.tracks.length; i++) { mixFor(p.tracks[i]); warm(p.tracks[i]); }
     // §341 9A-7: ドラムのトラックがあれば生ドラムのサンプルを読みはじめる（終わるまでは作る音）
     for (i = 0; i < p.tracks.length; i++) { if (DM().isDrum(p.tracks[i])) { try { if (UG.loadSamples && UG.DRUM !== undefined) { UG.loadSamples([UG.DRUM]); } } catch (e5) {} break; } }
@@ -2402,7 +2402,8 @@
     ac: function () { var UG = window.UGMelody; try { return UG && UG.audioInit ? UG.audioInit() : null; } catch (e) { return null; } },
     startPlay: function (o) { return startPlay(o); },
     stopPlay: function () { if (pl) { stopPlay(false); } },
-    player: function () { return pl && pl.segs && pl.segs.length ? { tag: pl.tag || null, ac: pl.ac, t0: pl.segs[0].t0, tick0: pl.segs[0].tick0 } : null; },
+    player: function () { return pl && pl.segs && pl.segs.length ? { tag: pl.tag || null, ac: pl.ac, t0: pl.segs[0].t0, tick0: pl.segs[0].tick0, pid: pl.pid || 0, shadow: !!pl.shadow } : null; },
+    tickAt: function (time) { if (!pl || !pl.segs || !pl.segs.length || !(time >= 0)) { return null; } var s0 = segFor(time); if (time < s0.t0 - 0.5) { return null; } return segTick(st.project, s0, time); }, // §347 A53: AudioContext の時刻 → 曲の tick（ループ・テンポの区間ごと）
     waiting: function () { return !!aud.playTok; },
     msg: function () { return st.msg || ""; },
     clicks: function (ac, t0, beat, n) { recClicks(ac, t0, beat, n); },

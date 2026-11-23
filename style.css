@@ -2220,3 +2220,7 @@ button.daw-pos[data-act="goBar"] { min-width: 64px; min-height: 36px; background
 .dpl-ckrow > span { flex: 1 1 140px; }
 .dpl-ckbar { width: 64px; min-height: 34px; font-size: 14px; }
 .dpl-crst { font-weight: bold; }
+/* §347 A53: ⏪ あとから録る */
+.dpl-ret { border: 1px dashed #636e72; border-radius: 8px; padding: 4px 8px; }
+.dpl-ret .modal-btn { min-height: 44px; }
+.dpl-retn { font-weight: bold; color: #ffd166; }
