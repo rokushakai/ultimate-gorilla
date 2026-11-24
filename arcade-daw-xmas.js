@@ -1558,13 +1558,18 @@
   function clipState(c) { var x = c && c.ext && c.ext.xgen; if (!x || !x.pat) { return "none"; } if (!x.h) { return "unknown"; } var hh = notesHash(c.notes); if (x.gvx && x.gvx.gh && x.gvx.gh === hh) { return "groove"; } return x.h === hh ? "gen" : "edited"; }
   var STATE_LBL = { gen: "作ったまま", groove: "ノリつき（作ったまま）", edited: "手で直した", unknown: "確かめられない（前の版）" };
   // §347 A56: 作ったままの音符（base）に、クリップのノリの層（gvx）を 1 回だけ入れる → { ok, notes, rec（A48 の記録） }。前の音符からは計算しない ＝ 二重にならない
-  function grooveOn(p, t, c, base, gx) {
-    var PLAY = window.UGDawPlay, M = DM();
+  //   §347 A57: perf ＝ 🎸 のストロークの演奏の情報（弦の番号 ＝ ストロークごとに動かす・弦の時間差はそのまま）→ ノリのあとの perf（弦の番号・指紋・記録 qz）も返す。A49 のスイングはクリップから（gvSwingOf ＝ 🌊 で入れたときと同じ）
+  function grooveOn(p, t, c, base, gx, perf) {
+    var PLAY = window.UGDawPlay, M = DM(), J = JSON.stringify;
     if (!PLAY || !PLAY.qzCompute || !gx || !gx.gv) { return { ok: false, why: "ノリを入れられませんでした" }; }
-    var tmp = { id: c.id, type: "midi", start: c.start, len: c.len, offset: 0, loop: false, notes: M.cleanNotes(JSON.parse(JSON.stringify(base))), ext: {} };
-    var r = PLAY.qzCompute(p, t, tmp, { grid: gx.grid, amt: gx.amt, sel: null, any: true, gv: gx.gv, gvT: !!gx.t, gvA: !!gx.a });
+    var bn = M.cleanNotes(JSON.parse(J(base))), tmp = { id: c.id, type: "midi", start: c.start, len: c.len, offset: 0, loop: false, notes: bn, ext: {} };
+    if (perf) { if (J(bn) !== J(base)) { return { ok: false, why: "弦の情報と音符の順がそろいません" }; } tmp.ext.perf = JSON.parse(J(perf)); delete tmp.ext.perf.qz; tmp.ext.perf.sig = PLAY.sigOf(bn); }
+    if (c.ext && c.ext.band) { tmp.ext.band = JSON.parse(J(c.ext.band)); } else if (c.ext && c.ext.xgen) { tmp.ext.xgen = JSON.parse(J(c.ext.xgen)); }
+    var r = PLAY.qzCompute(p, t, tmp, { grid: gx.grid, amt: gx.amt, sel: null, any: true, gv: gx.gv, gvT: !!gx.t, gvA: !!gx.a, sw: PLAY.gvSwingOf ? PLAY.gvSwingOf(p, tmp) : 0 });
     if (!r.ok) { return r; }
-    return { ok: true, notes: M.cleanNotes(r.items.map(function (it) { return it.n; })), rec: r.rec };
+    var raw = r.items.map(function (it) { return it.n; }), out = { ok: true, notes: M.cleanNotes(JSON.parse(J(raw))), rec: r.rec };
+    if (perf) { var pf = JSON.parse(J(perf)); if (J(out.notes) === J(raw)) { pf.str = r.items.map(function (it) { return it.s; }); pf.sig = PLAY.sigOf(out.notes); } else { pf.sig = ""; } if (r.rec) { pf.qz = JSON.parse(J(r.rec)); pf.qz.h = PLAY.sigOf(out.notes); } else { delete pf.qz; } out.perf = pf; } // 記録の形は qzWrite と同じ
+    return out;
   }
   // §347 A56: 作りなおした音符を書く（ノリの層があれば、ノリのあとの音符・記録・前と後の指紋も）
   function putGen(c, rg, more) {
@@ -1792,8 +1797,8 @@
         if (BAND() && BAND().isStrum(c)) { // §347 A41: 🎸 バンドのギター・ウクレレ（xgen なし・perf の sig で手直しを見る）も新しいコードの押さえ方で作りなおす
           var stb = BAND().clipState(c), rb = BAND().regenStrum(p, t, c, cmap);
           if (!rb.ok) { items.push({ track: t, clip: c, act: "none", why: rb.why, state: stb }); continue; }
-          if (stb === "gen") { items.push({ track: t, clip: c, act: "regen", state: stb, notes: rb.notes, perf: rb.perf, same: JSON.stringify(M.cleanNotes(rb.notes)) === JSON.stringify(c.notes) }); }
-          else { items.push({ track: t, clip: c, act: how === "newtrack" ? "newtrack" : "keep", state: stb, notes: rb.notes, perf: rb.perf }); }
+          if (stb === "gen" || stb === "groove") { items.push({ track: t, clip: c, act: "regen", state: stb, notes: rb.notes, perf: rb.perf, band: rb.band, same: JSON.stringify(M.cleanNotes(rb.notes)) === JSON.stringify(c.notes) }); } // §347 A57: ノリつきも（ノリを入れなおす）
+          else { items.push({ track: t, clip: c, act: how === "newtrack" ? "newtrack" : "keep", state: stb, notes: rb.notes, perf: rb.perf, band: rb.band }); }
           continue;
         }
         if (!c.ext || !c.ext.xgen || !c.ext.xgen.pat) { if (c.notes && c.notes.length) { items.push({ track: t, clip: c, act: "none", why: "伴奏で作ったものでない（自分のメロディ・手で書いた）" }); } continue; }
@@ -1814,8 +1819,8 @@
     for (i = 0; i < pl.items.length; i++) {
       var it = pl.items[i];
       if (it.perf && BAND()) { // §347 A41: バンドのギター・ウクレレ
-        if (it.act === "regen") { BAND().putStrum(it.clip, it.notes, it.perf); n++; }
-        else if (it.act === "newtrack") { var t3 = makeTrack(p, trackSnd(it.track) || "xm-steel", (it.track.name + "（新しいコード）").substring(0, 30)); if (t3) { var nc3 = M.newMidiClip(p, t3, it.clip.start, it.clip.len, [], it.clip.ext.name || ""); BAND().putStrum(nc3, it.notes, it.perf, it.clip.ext.band); n++; } }
+        if (it.act === "regen") { BAND().putStrum(it.clip, it.notes, it.perf, it.band); n++; } // §347 A57: band（ノリの層 gvx・その指紋）も
+        else if (it.act === "newtrack") { var t3 = makeTrack(p, trackSnd(it.track) || "xm-steel", (it.track.name + "（新しいコード）").substring(0, 30)); if (t3) { var nc3 = M.newMidiClip(p, t3, it.clip.start, it.clip.len, [], it.clip.ext.name || ""), bd3 = JSON.parse(JSON.stringify(it.clip.ext.band)); delete bd3.gvx; BAND().putStrum(nc3, it.notes, it.perf, bd3); n++; } }
         continue;
       }
       if (it.act === "regen") { var e0 = endOf(it.clip); putGen(it.clip, it.rg || { notes: it.notes }, { end: e0 ? 1 : 0 }); n++; } // §347 A56: ノリつきは ノリのあとの音符・記録・指紋
@@ -2437,6 +2442,7 @@
       q.tracks.forEach(function (t) {
         if (M.isDrum(t)) { return; }
         t.clips.forEach(function (c) {
+          if (BAND() && BAND().isStrum(c)) { var sb9 = BAND().clipState(c); if (sb9 === "gen" || sb9 === "groove") { var rb9 = BAND().regenStrum(q, t, c, songChords(q)); if (rb9.ok) { BAND().putStrum(c, rb9.notes, rb9.perf, rb9.band); return; } } } // §347 A57: 🎸 のギター・ウクレレは新しいキーの押さえ方で作りなおす（ノリつきはノリも）
           var st9 = clipState(c);
           if (st9 === "gen" || st9 === "groove") { // §347 A56: ノリつきも作りなおして、ノリを入れなおす
             var xg = c.ext.xgen, k1 = xg.key, ok1 = Number(k1) >= 0 ? Number(k1) : k0;

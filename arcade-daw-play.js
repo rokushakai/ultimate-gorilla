@@ -930,7 +930,7 @@
     idx.sort(function (a, b) { return items[a].n[0] - items[b].n[0] || a - b; });
     for (i = 0; i < idx.length; i++) {
       var k = idx[i], sec = M.tickToSec(p, c.start + items[k].n[0]);
-      if (!g || sec - g.last > K.grp + 1e-9 || sec - g.first > K.span + 1e-9 || (kind === "str" && items[k].s >= 0 && g.ks.some(function (q) { return items[q].s === items[k].s; })) || g.ks.some(function (q) { return items[q].n[2] === items[k].n[2]; })) { g = { ks: [], first: sec, last: sec }; groups.push(g); }
+      if (!g || sec - g.last > K.grp + 1e-9 || sec - g.first > K.span + 1e-9 || (kind === "str" && items[k].s >= 0 && g.ks.some(function (q) { return items[q].s === items[k].s; })) || g.ks.some(function (q) { return items[q].n[2] === items[k].n[2] && !(kind === "str" && items[q].s >= 0 && items[k].s >= 0); })) { g = { ks: [], first: sec, last: sec }; /* §347 A57: 弦楽器で弦がわかるときは、同じ高さでも別の弦なら同じストローク（ウクレレの Am・F の A4 が 2 本）。同じ弦は手前の条件で分ける */ groups.push(g); }
       g.ks.push(k); g.last = sec;
     }
     // 弦楽器: 次のストロークまで鳴っていた音（同じ弦の次の音の頭で止まっていた）は、補正のあとも次の音の頭まで
@@ -939,7 +939,7 @@
     var before = items.map(function (it) { return it.n.slice(); }), dl = {}, moved = 0, maxMs = 0, skipped = 0;
     for (i = 0; i < groups.length; i++) {
       var ks = groups[i].ks, at = c.start + items[ks[0]].n[0], b0 = M.barToTick(p, M.tickToBar(p, at).bar - 1), step = qzStep(p, at, grid), tgt = b0 + Math.round((at - b0) / step) * step, d = Math.round((tgt - at) * amt / 100), lo = Infinity, hi = -Infinity;
-      if (gv) { var gs = gvSlot(p, gv, at, anchor); if (!gs) { gvSkip++; continue; } d = gvT ? Math.round((gs.tgt - at) * amt / 100) : 0; if (gvA && gs.acc !== 1) { ks.forEach(function (q) { var nv = r3(Math.max(0.05, Math.min(1, items[q].n[3] * (1 + (gs.acc - 1) * amt / 100)))); if (nv !== items[q].n[3]) { dv[q] = nv; } }); } } // §347 A54: 格子 ＋ 型のずれ・型のアクセント
+      if (gv) { var gs = gvSlot(p, gv, at, anchor, Number(o && o.sw) || 0); if (!gs) { gvSkip++; continue; } d = gvT ? Math.round((gs.tgt - at) * amt / 100) : 0; if (gvA && gs.acc !== 1) { ks.forEach(function (q) { var nv = r3(Math.max(0.05, Math.min(1, items[q].n[3] * (1 + (gs.acc - 1) * amt / 100)))); if (nv !== items[q].n[3]) { dv[q] = nv; } }); } } // §347 A54: 格子 ＋ 型のずれ・型のアクセント
       ks.forEach(function (q) { lo = Math.min(lo, items[q].n[0]); hi = Math.max(hi, items[q].n[0]); });
       if (lo + d < 0) { d = -lo; } if (hi + d >= c.len) { d = c.len - 1 - hi; }
       if (!d) { continue; }
@@ -981,14 +981,14 @@
     if (x) { if (wasOk && JSON.stringify(c.notes) === JSON.stringify(notes)) { x.str = res.items.map(function (it) { return it.s; }); x.sig = sigOf(c.notes); } else if (wasOk) { x.sig = ""; } }
     qzPut(c, res.rec);
     if (res.rec && res.rec.v === 2) { res.rec.h = sigOf(c.notes); }
-    var xg = c.ext && c.ext.xgen; if (xg && xg.gvx && !(res.rec && res.rec.gv)) { delete xg.gvx; } // §347 A56: ノリの記録が無くなった（外した・🎯 で置きかえた）→ ノリの層も消す
+    var xg = c.ext && c.ext.xgen, bd = c.ext && c.ext.band; if (!(res.rec && res.rec.gv)) { if (xg && xg.gvx) { delete xg.gvx; } if (bd && bd.gvx) { delete bd.gvx; } } // §347 A56・A57: ノリの記録が無くなった（外した・🎯 で置きかえた）→ ノリの層も消す
   }
   // 🪕 のパネルの範囲（全体・小節）→ sel
   function qzSelOf(p, c) { if (ui.qsel !== "bars") { return null; } var M = DM(), a = M.barToTick(p, Math.max(0, ui.qb0 - 1)) - c.start, b = M.barToTick(p, Math.max(ui.qb0, ui.qb1)) - c.start; return { a: Math.max(0, a), b: Math.max(0, b) }; }
   function qzPlan(host, cid, o) {
     var p = host.project(), M = DM(), f = M.findClip(p, cid);
     if (!f) { return { ok: false, why: "録ったクリップを選んでください" }; }
-    var r = qzCompute(p, f.track, f.clip, { grid: o.grid, amt: o.amt, sel: o.sel !== undefined ? o.sel : qzSelOf(p, f.clip), any: !!o.any, gv: o.gv || null, gvT: o.gvT, gvA: o.gvA }); // §347 A54
+    var r = qzCompute(p, f.track, f.clip, { grid: o.grid, amt: o.amt, sel: o.sel !== undefined ? o.sel : qzSelOf(p, f.clip), any: !!o.any, gv: o.gv || null, gvT: o.gvT, gvA: o.gvA, sw: Number(o.sw) || 0 }); // §347 A54・A57（sw ＝ スイング）
     if (r.ok) { r.f = f; r.c = f.clip; r.qz = qzOf(f.clip); }
     return r;
   }
@@ -1081,8 +1081,11 @@
   }
   function gvFromPat(my, grid) { if (!my) { return { ok: false, why: "自分のパターンが見つかりません" }; } var gv = gvMake(my.st.map(function (s0) { return [s0[0], s0[2]]; }), my.num, my.den, my.tpb, my.bars, grid, "⭐ " + my.name); return gv ? { ok: true, gv: gv } : { ok: false, why: "型にできませんでした" }; }
   // その位置の格子と型（拍子が型とちがう小節 ＝ null）。anchor ＝ 型の 1 小節目にする小節（0 から）
-  function gvSlot(p, gv, at, anchor) {
-    var M = DM(), bi = M.tickToBar(p, at).bar - 1, b0 = M.barToTick(p, bi), spb = Math.round(gv.tpb / gv.step), rel = Math.round((at - b0) / gv.step);
+  // §347 A57: sw ＝ そのクリップの A49 のスイング（8 分の裏を何 tick 後ろへ）。スイングした裏は、スイングの前の位置で型の格子を決める（16 分の格子で 1 つ先の格子に当たらないように）。目標 ＝ 格子 ＋ 型のずれ（スイングに足さない）
+  function gvSlot(p, gv, at, anchor, sw) {
+    var M = DM(), bi = M.tickToBar(p, at).bar - 1, b0 = M.barToTick(p, bi), spb = Math.round(gv.tpb / gv.step), pos = at;
+    if (sw > 0 && M.meterAt(p, b0).den === 4) { var pb = ((at - b0) % M.PPQ + M.PPQ) % M.PPQ; if (Math.abs(pb - (M.PPQ / 2 + sw)) <= Math.max(24, Math.round(sw / 2))) { pos = at - sw; } }
+    var rel = Math.round((pos - b0) / gv.step);
     if (rel >= spb) { rel -= spb; bi++; b0 = M.barToTick(p, bi); }
     if (!myPatFits(gv, M.meterAt(p, b0))) { return null; }
     var sl = (((bi - anchor) % gv.bars + gv.bars) % gv.bars) * spb + rel, gr = b0 + rel * gv.step;
@@ -1090,7 +1093,7 @@
   }
   // 元（弾いて録ったクリップ・⭐ 自分のパターン）・先（ベース・ドラム・ピアノの MIDI のクリップ）
   function gvSrcs(host) { var p = host.project(), M = DM(), out = []; p.tracks.forEach(function (t) { if (M.isAudio && M.isAudio(t)) { return; } t.clips.forEach(function (c) { var x = c.ext && c.ext.perf; if (c.type === "midi" && c.notes.length && x && x.src !== "gen") { out.push({ id: "c:" + c.id, t: t, c: c, name: t.name + "：" + clipLabel(p, c) }); } }); }); myPats().forEach(function (m) { out.push({ id: "my:" + m.id, my: m, name: "⭐ " + m.name + "（" + m.num + "/" + m.den + "・" + m.bars + " 小節）" }); }); return out; }
-  function gvTargets(host, srcCid) { var p = host.project(), M = DM(), out = []; p.tracks.forEach(function (t) { if (M.isAudio && M.isAudio(t)) { return; } t.clips.forEach(function (c) { if (c.id === srcCid || c.type !== "midi" || !c.notes.length) { return; } var k = qzKind(p, t, c); if (k === "bass" || k === "drum" || k === "keys") { out.push({ t: t, c: c, kind: k, name: t.name + "：" + clipLabel(p, c) }); } }); }); return out; }
+  function gvTargets(host, srcCid) { var p = host.project(), M = DM(), out = []; p.tracks.forEach(function (t) { if (M.isAudio && M.isAudio(t)) { return; } t.clips.forEach(function (c) { if (c.id === srcCid || c.type !== "midi" || !c.notes.length) { return; } var k = qzKind(p, t, c); if (k === "bass" || k === "drum" || k === "keys" || (k === "str" && window.UGBand && window.UGBand.isStrum(c))) { out.push({ t: t, c: c, kind: k, name: t.name + "：" + clipLabel(p, c) }); } }); }); return out; }
   function gvTemplate(host) {
     var p = host.project(), M = DM(), id = ui.gvSrc || "";
     if (/^my:/.test(id)) { return gvFromPat(myPatGet(id.substring(3)), ui.gvGrid); }
@@ -1098,15 +1101,17 @@
     if (!f) { return { ok: false, why: "元（弾いて録ったクリップか ⭐ 自分のパターン）を選んでください" }; }
     return gvFromClip(p, f.clip, { bar: ui.gvBar, bars: ui.gvBars, grid: ui.gvGrid, name: "🌊 " + f.track.name });
   }
-  function gvOpts(gv) { return { grid: gv.grid, amt: ui.gvAmt, sel: null, any: true, gv: gv, gvT: ui.gvT, gvA: ui.gvA }; }
+  // §347 A57: そのクリップの A49 のスイング（🎸 のストローク ＝ band.gv・伴奏 ＝ xgen.gv・4 分の拍子だけ）→ 8 分の裏の tick
+  function gvSwingOf(p, c) { var M = DM(), X0 = window.UGXmas, B0 = window.UGBand, a = 0; if (!c || !c.ext || !X0 || !X0.swingTicks || M.meterAt(p, c.start).den !== 4) { return 0; } if (B0 && B0.isStrum(c)) { a = Number(c.ext.band.gv) || 0; } else if (c.ext.xgen && c.ext.xgen.pat) { a = Number(c.ext.xgen.gv) || 0; } return a > 0 ? X0.swingTicks(a) : 0; }
+  function gvOpts(gv, p, c) { return { grid: gv.grid, amt: ui.gvAmt, sel: null, any: true, gv: gv, gvT: ui.gvT, gvA: ui.gvA, sw: p && c ? gvSwingOf(p, c) : 0 }; }
   function gvPlan(host) {
     var tp = gvTemplate(host);
     if (!tp.ok) { return tp; }
     if (!ui.gvT && !ui.gvA) { return { ok: false, why: "タイミングかアクセントのどちらかを ON にしてください" }; }
     var f = ui.gvCid ? DM().findClip(host.project(), ui.gvCid) : null;
     if (!f) { return { ok: false, why: "ノリを入れるクリップ（ベース・ドラム・ピアノ）を選んでください" }; }
-    var r = qzPlan(host, f.clip.id, gvOpts(tp.gv));
-    if (r.ok) { r.gv = tp.gv; r.prevQz = qzOf(f.clip); r.xgen = f.clip.ext && f.clip.ext.xgen && f.clip.ext.xgen.pat && window.UGXmas ? window.UGXmas.clipState(f.clip) : ""; } // §347 A56: 伴奏の状態（gen・groove ＝ ノリのままコードについてくる・edited ＝ ついてこない）
+    var r = qzPlan(host, f.clip.id, gvOpts(tp.gv, host.project(), f.clip));
+    if (r.ok) { r.gv = tp.gv; r.prevQz = qzOf(f.clip); r.xgen = window.UGBand && window.UGBand.isStrum(f.clip) ? window.UGBand.clipState(f.clip) : (f.clip.ext && f.clip.ext.xgen && f.clip.ext.xgen.pat && window.UGXmas ? window.UGXmas.clipState(f.clip) : ""); } // §347 A56: 伴奏の状態（gen・groove ＝ ノリのままコードについてくる・edited ＝ ついてこない）
     return r;
   }
   function gvApply(host) {
@@ -1114,7 +1119,7 @@
     var pl = gvPlan(host);
     if (!pl.ok) { return pl; }
     if (!pl.rec) { return { ok: false, why: "動かす音・強さを変える音がありません（もう型のとおりか、拍子が型とちがいます）" }; }
-    var snap = host.snap(), X9 = window.UGXmas, xg = pl.c.ext && pl.c.ext.xgen && pl.c.ext.xgen.pat ? pl.c.ext.xgen : null, pre = xg && X9 ? X9.clipState(pl.c) : "";
+    var snap = host.snap(), X9 = window.UGXmas, B9 = window.UGBand, isS = !!(B9 && B9.isStrum(pl.c)), xg = isS ? pl.c.ext.band : (pl.c.ext && pl.c.ext.xgen && pl.c.ext.xgen.pat ? pl.c.ext.xgen : null), pre = isS ? B9.clipState(pl.c) : (xg && X9 ? X9.clipState(pl.c) : ""); // §347 A57: 🎸 のストロークはノリの層を band.gvx に
     qzWrite(pl.c, pl);
     // §347 A56: 作ったまま（ノリつき）の伴奏 ＝ ノリの層を残す（コードを変えると、作りなおした音符に同じノリを 1 回だけ入れなおす）。手で直した伴奏は いままでどおり記録だけ
     if (xg && X9) { if (pre === "gen" || pre === "groove") { xg.gvx = { v: 1, gv: copy(pl.gv), amt: pl.amt, t: ui.gvT ? 1 : 0, a: ui.gvA ? 1 : 0, grid: pl.gv.grid, gh: X9.notesHash(pl.c.notes) }; } else { delete xg.gvx; } }
@@ -1189,7 +1194,7 @@
     idx.sort(function (a, b) { return items[a].n[0] - items[b].n[0] || a - b; });
     for (i = 0; i < idx.length; i++) {
       var k = idx[i], sec = M.tickToSec(p, c.start + items[k].n[0]);
-      if (!g || sec - g.last > K.grp + 1e-9 || sec - g.first > K.span + 1e-9 || (kind === "str" && items[k].s >= 0 && g.ks.some(function (q) { return items[q].s === items[k].s; })) || g.ks.some(function (q) { return items[q].n[2] === items[k].n[2]; })) { g = { ks: [], first: sec, last: sec }; groups.push(g); }
+      if (!g || sec - g.last > K.grp + 1e-9 || sec - g.first > K.span + 1e-9 || (kind === "str" && items[k].s >= 0 && g.ks.some(function (q) { return items[q].s === items[k].s; })) || g.ks.some(function (q) { return items[q].n[2] === items[k].n[2] && !(kind === "str" && items[q].s >= 0 && items[k].s >= 0); })) { g = { ks: [], first: sec, last: sec }; /* §347 A57: 弦楽器で弦がわかるときは、同じ高さでも別の弦なら同じストローク（ウクレレの Am・F の A4 が 2 本）。同じ弦は手前の条件で分ける */ groups.push(g); }
       g.ks.push(k); g.last = sec;
     }
     return groups;
@@ -2508,7 +2513,7 @@
     ui: function () { return ui; }, busy: function () { return ui.rec ? ui.rec.tok : null; }, rec: function () { return ui.rec; },
     setChord: function (nm) { if (!chordOk(nm)) { return false; } ui.chord = nm; ui.auto = false; return true; },
     chordSegs: chordSegs, songSegs: songSegs, strokesIn: strokesIn, genRaw: genRaw, strumMake: strumMake, GEN_RING: GEN_RING, isComp: isComp, myPats: myPats, myPatGet: myPatGet, myPatSave: myPatSave, myPatDel: myPatDel, myPatFits: myPatFits, myPatClean: myPatClean, myPatExtract: myPatExtract, myStrokes: myStrokes, myHits: myHits, MYPAT_KEY: MYPAT_KEY, punchRange: punchRange, punchMerge: punchMerge, crecStart: crecStart, crecTick: crecTick, crecPress: crecPress, crecFinish: crecFinish, crecStop: crecStop, crecResult: crecResult, crecEdits: crecEdits, crecConfirm: crecConfirm, crecHear: crecHear, crecKey: crecKey, compCols: compCols, compBuild: compBuild, compApply: compApply, compHear: compHear, compSel: compSel, takeData: takeData, noteGroups: noteGroups, prerollOf: prerollOf, postrollOf: postrollOf, punchShadow: punchShadow, PREROLLS: PREROLLS, finishPunch: finishPunch, MODES: MODES, qzCompute: qzCompute, qzUndoCompute: qzUndoCompute, qzWrite: qzWrite, qzKind: qzKind, qzWhy: qzWhy, qzPlan: qzPlan, qzApply: qzApply, qzRemove: qzRemove, qzHear: qzHear, qzOf: qzOf, qzStep: qzStep, QZ_GRIDS: QZ_GRIDS, QZ_AMTS: QZ_AMTS, QZ_KIND: QZ_KIND, genPlan: genPlan, genPlace: genPlace, PATS: PATS, patsFor: patsFor, patOf: patOf, arpStrings: arpStrings, strokeHits: strokeHits,
-    gvMake: gvMake, gvFromClip: gvFromClip, gvFromPat: gvFromPat, gvSlot: gvSlot, gvSrcs: gvSrcs, gvTargets: gvTargets, gvPlan: gvPlan, gvApply: gvApply, gvHear: gvHear, gvTemplate: gvTemplate,
+    gvMake: gvMake, gvFromClip: gvFromClip, gvFromPat: gvFromPat, gvSlot: gvSlot, gvSwingOf: gvSwingOf, gvSrcs: gvSrcs, gvTargets: gvTargets, gvPlan: gvPlan, gvApply: gvApply, gvHear: gvHear, gvTemplate: gvTemplate,
     nextHtml: nextHtml,
     retPush: retPush, retPhrase: retPhrase, retPlan: retPlan, retKeep: retKeep, retBreak: retBreak, retCount: retCount, retPlay: retPlay, retReset: retReset, RET_SEC: RET_SEC, RET_EV: RET_EV, RET_BARS: RET_BARS, RET_GAP: RET_GAP,
     buildKeys: buildKeys, buildFor: buildFor, keyOn: keyOn, keyOff: keyOff, drumHit: drumHit, chordOn: chordOn, chordOff: chordOff, susSet: susSet, pianoVoice: pianoVoice, bassTone: bassTone, chordIv: chordIv, drumPads: drumPads, QGRID: QGRID,

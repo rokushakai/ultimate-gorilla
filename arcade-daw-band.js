@@ -168,7 +168,10 @@
   function isStrum(c) { return isBand(c) && c.ext.band.kind === "strum"; }
   function clipState(c) {
     if (!isBand(c) || c.type !== "midi" || c.ext.mtakes !== undefined || c.offset || c.loop) { return "none"; }
-    if (c.ext.band.kind === "strum") { return PL().perfState(c) === "ok" ? "gen" : "edited"; }
+    if (c.ext.band.kind === "strum") { // §347 A57: ノリの層（band.gvx）の指紋と同じ ＝ ノリつき。作ったまま ＝ 演奏の情報が合っていて、補正の記録が無い（🎯 で補正したものは手直しとして守る）
+      var gx = c.ext.band.gvx; if (gx && gx.gh && gx.gh === X().notesHash(c.notes)) { return "groove"; }
+      return PL().perfState(c) === "ok" && !PL().qzOf(c) ? "gen" : "edited";
+    }
     var s = X().clipState(c);
     return s === "gen" || s === "groove" ? s : "edited"; // §347 A56: "groove" ＝ 🌊 のノリつき（作ったまま）
   }
@@ -303,7 +306,7 @@
   // §347 A41: コードを変えたとき（🎄 の chordPlan から）: バンドのギター・ウクレレを同じ設定・新しいコードで作りなおす
   //   §347 A49: gvOver ＝ グルーヴを変えるとき（🥁）・over ＝ { dens, sv, pat }（🏁 の起伏など。無ければクリップの設定のまま）
   function regenStrum(p, t, c, cmap, gvOver, over) {
-    var M = DM(), b = c.ext.band, P = part(b.part);
+    var M = DM(), b = c.ext.band, P = part(b.part), st0 = clipState(c), gx = b.gvx && st0 === "groove" ? b.gvx : null; // §347 A57: ノリつき ＝ 作りなおしたストロークに同じノリを 1 回だけ入れなおす
     if (!P || P.kind !== "strum") { return { ok: false, why: "バンドのギター・ウクレレではありません" }; }
     var b0 = M.tickToBar(p, c.start).bar - 1, b1 = M.tickToBar(p, c.start + c.len - 1).bar;
     if (M.barToTick(p, b0) !== c.start || M.barToTick(p, b1) !== c.start + c.len) { return { ok: false, why: "小節にそろっていないクリップです" }; }
@@ -315,7 +318,12 @@
     var dens = over && over.dens !== undefined ? over.dens : b.dens, sv = over && Number(over.sv) > 0 ? Number(over.sv) : b.sv;
     var r = PL().strumMake(p, { segs: segsOf(p, blk), a: blk.a, b: blk.b, pat: over && over.pat ? over.pat : b.pat, my: my, inst: P.inst, capo: 0, lowG: false, dens: dens, sv: sv, anchor: b0, from: "band", gv: gv });
     if (r.ok && my) { r.perf.gen.my = copy(my); }
-    if (r.ok) { r.band = copy(b); r.band.dens = dens; r.band.sv = sv; if (gv > 0) { r.band.gv = gv; } else { delete r.band.gv; } }
+    if (r.ok) { r.band = copy(b); r.band.dens = dens; r.band.sv = sv; if (gv > 0) { r.band.gv = gv; } else { delete r.band.gv; } delete r.band.gvx; }
+    if (r.ok && gx) {
+      var tc = { id: c.id, type: "midi", start: c.start, len: c.len, notes: [], ext: { band: r.band } }, gq = X().grooveOn(p, t, tc, r.notes, gx, r.perf);
+      if (!gq.ok) { return gq; }
+      r.base = r.notes; r.notes = gq.notes; r.perf = gq.perf; r.band.gvx = copy(gx); r.band.gvx.gh = X().notesHash(gq.notes);
+    }
     return r;
   }
 
