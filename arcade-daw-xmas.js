@@ -1772,7 +1772,7 @@
   // 最後の小節を和音でのばしたか（xgen.end。v2.79 までのテンプレートのアウトロは end がなくても のばした）
   function endOf(c) { var x = c.ext.xgen; return x.end !== undefined ? !!x.end : (x.t === "outro" && !c.ext.xpart); }
   function chordName(p, id) { var k = songKey(p).key; return chordOf(k === null ? 0 : k, id).name; }
-  function songBars(p) { var M = DM(), e = M.songEndTick(p), n = e > 0 ? M.tickToBar(p, e - 1).bar : 0, sc = songChords(p), k; for (k in sc) { if (sc.hasOwnProperty(k)) { n = Math.max(n, Number(k) + 1); } } return Math.min(MAXB, Math.max(n, 8)); }
+  function songBars(p) { var M = DM(), e = M.songEndTick(p), n = e > 0 ? M.tickToBar(p, e - 1).bar : 0, sc = songChords(p), k; for (k in sc) { if (sc.hasOwnProperty(k)) { n = Math.max(n, Number(k) + 1); } } M.sectionsOf(p).forEach(function (s0) { n = Math.max(n, M.tickToBar(p, s0.tick + s0.len - 1).bar); }); return Math.min(MAXB, Math.max(n, 8)); } // 制作シナリオ 2026-11-25: セクションの終わりまで（先に曲の構成を決めてもコードを入れられる）
   function clipBars(p, c) { var M = DM(); return [M.tickToBar(p, c.start).bar - 1, M.tickToBar(p, c.start + Math.max(1, c.len) - 1).bar - 1]; }
   // 同じ設定で、クリップ全体を作りなおす（cmap ＝ 新しい曲のコード）
   function regenClip(p, t, c, cmap, gvOver) {
