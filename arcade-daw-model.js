@@ -1666,8 +1666,14 @@
   // 新しい曲の ID（時刻 ＋ 乱数・ほかの曲と重ならない）
   function newProjectId(now) { return "p" + (typeof now === "number" ? now : Date.now()).toString(36) + Math.floor(Math.random() * 1679616).toString(36); }
   // からっぽの曲（リードとベース・空のクリップ 4 小節 × 2・8 小節ループ）
-  function emptyProject(now) {
-    var p = newProject({ name: "あたらしい曲", bpm: 120, now: typeof now === "number" ? now : Date.now() }), BAR4 = PPQ * 4 * 4;
+  // §347 A62: o ＝ { num, den, bpm }（4/4・3/4・6/8・12/8・BPM 20〜400）。渡さない・おかしな値 ＝ 4/4・120（いままでと同じ）
+  var NEW_METERS = [[4, 4], [3, 4], [6, 8], [12, 8]];
+  function emptyProject(now, o) {
+    var bpm = o && isFinite(Number(o.bpm)) && Number(o.bpm) > 0 ? Math.max(20, Math.min(400, Math.round(Number(o.bpm)))) : 120;
+    var mt = o ? NEW_METERS.filter(function (m) { return m[0] === Math.round(Number(o.num)) && m[1] === Math.round(Number(o.den)); })[0] : null;
+    var p = newProject({ name: "あたらしい曲", bpm: bpm, now: typeof now === "number" ? now : Date.now() });
+    if (mt) { p.tempo.meters = [{ tick: 0, num: mt[0], den: mt[1] }]; }
+    var BAR4 = ticksPerBar(meterAt(p, 0)) * 4;
     var a = newTrack(p, "リード", synthInstrument("lead")), b = newTrack(p, "ベース", synthInstrument("bass"));
     a.ext.icon = "&#x1F3B8;"; b.ext.icon = "&#x1F50A;";
     newMidiClip(p, a, 0, BAR4, [], "メロディ A"); newMidiClip(p, a, BAR4, BAR4, [], "メロディ B");
@@ -2446,7 +2452,7 @@
     tickToSec: tickToSec, secToTick: secToTick, endTick: endTick, viewBars: viewBars, findTrack: findTrack, findClip: findClip,
     songEndTick: songEndTick, loopRange: loopRange, audible: audible, noteEvents: noteEvents,
     snap: snap, noteAdd: noteAdd, noteSet: noteSet, noteDelete: noteDelete,
-    FORMAT: FORMAT, SCHEMA: SCHEMA, MAX_JSON: MAX_JSON, newProjectId: newProjectId, emptyProject: emptyProject, noteCount: noteCount,
+    FORMAT: FORMAT, SCHEMA: SCHEMA, MAX_JSON: MAX_JSON, newProjectId: newProjectId, emptyProject: emptyProject, NEW_METERS: NEW_METERS, noteCount: noteCount,
     toRecord: toRecord, fromRecord: fromRecord, parseRecordText: parseRecordText,
     linkMasks: linkMasks, // §345 A29
     midiCcLane: midiCcLane, midiCcApply: midiCcApply, midiMetersIn: midiMetersIn, midiSectionsIn: midiSectionsIn, MIDI_CC_KEEP: MIDI_CC_KEEP, // §345 A33

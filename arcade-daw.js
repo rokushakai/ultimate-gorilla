@@ -1691,8 +1691,8 @@
       return r;
     },
     // 新しい曲（kind: "empty" ＝ からっぽ / "demo" ＝ 見本から）。すぐ保存して一覧に出す
-    create: function (kind) {
-      var M = DM(), p = kind === "demo" ? M.demoProject() : M.emptyProject();
+    create: function (kind, o) { // §347 A62: o ＝ { num, den, bpm }（からっぽの曲だけ）
+      var M = DM(), p = kind === "demo" ? M.demoProject() : M.emptyProject(undefined, o);
       p.id = M.newProjectId();
       if (kind === "demo") { p.name = "見本からの曲"; }
       switchTo(p, "dirty");
@@ -3774,7 +3774,7 @@
       '<div class="dp-btns">' +
         '<button class="modal-btn" data-pj="save">&#x1F4BE; いま保存</button>' +
         '<button class="modal-btn" data-pj="rename">&#x270F;&#xFE0F; 曲名を変える</button>' +
-        '<button class="modal-btn" data-pj="new">&#x1F195; 新しい曲（からっぽ）</button>' +
+        newSongHtml() + // §347 A62: 拍子・BPM を選んでから 🆕
         '<button class="modal-btn" data-pj="demo">&#x1F3BC; 見本の曲から作る</button>' +
         '<button class="modal-btn" data-pj="export">&#x2B07;&#xFE0F; JSON に書き出す</button>' +
         '<button class="modal-btn" data-pj="import">&#x2B06;&#xFE0F; JSON を読みこむ</button>' +
@@ -3813,6 +3813,13 @@
     return h + '<p class="small dsv-note">クリップを消しても素材は消えません。「曲から外す」も端末の中の WAV は消しません（ほかの曲が使っているかもしれないため）。端末の素材の確認・削除は「&#x1F3B5; 素材ライブラリ」で。</p>' +
       '<input type="file" class="da-wavfile" accept="' + AUD_ACCEPT + '" style="display:none;"></div>';
   }
+  // §347 A62: 🆕 新しい曲の拍子・BPM（選ぶだけでは曲は変えない・初め 4/4・120）
+  function newSongHtml() {
+    var mk = sv.newMeter || "4/4", bpm = sv.newBpm || 120, M = DM();
+    return '<div class="dp-new"><div class="dp-new-row"><span class="small">拍子</span>' + (M.NEW_METERS || [[4, 4]]).map(function (m) { var k = m[0] + "/" + m[1]; return '<button class="modal-btn daw-small' + (k === mk ? ' daw-on' : '') + '" data-pj="nm:' + k + '" aria-pressed="' + (k === mk) + '">' + k + '</button>'; }).join("") + '</div>' +
+      '<div class="dp-new-row"><span class="small">BPM</span><button class="modal-btn daw-small" data-pj="nb:-5" aria-label="BPM を 5 下げる">&#x2212;5</button><input type="number" class="dp-nbpm" min="20" max="400" value="' + bpm + '" aria-label="新しい曲の BPM"><button class="modal-btn daw-small" data-pj="nb:+5" aria-label="BPM を 5 上げる">&#xFF0B;5</button></div>' +
+      '<button class="modal-btn" data-pj="new">&#x1F195; 新しい曲（からっぽ・' + mk + '・BPM ' + bpm + '）</button></div>';
+  }
   function renderProj(root, ctl) {
     audKick(project());
     root.innerHTML = projHtml();
@@ -3820,6 +3827,8 @@
     var btns = root.querySelectorAll("button"), k, file = root.querySelector(".dp-file");
     function back() { st.view = "arr"; sv.note = ""; st.midErr = ""; render(root, ctl); }
     bindWavFile(root);
+    var nbpm = root.querySelector(".dp-nbpm"); // §347 A62: 新しい曲の BPM（数字）
+    if (nbpm) { nbpm.onchange = function () { var v0 = Math.round(Number(nbpm.value)); sv.newBpm = isFinite(v0) && v0 > 0 ? Math.max(20, Math.min(400, v0)) : 120; renderProj(root, ctl); }; }
     for (k = 0; k < btns.length; k++) {
       btns[k].onclick = function (ev) {
         var el = ev.currentTarget, v = el.getAttribute("data-pj"), id = el.getAttribute("data-pj-open"), aid;
@@ -3838,7 +3847,9 @@
           if (a !== null && a !== undefined) { proj.rename(a); }
           renderProj(root, ctl); return;
         }
-        if (v === "new" || v === "demo") { proj.create(v === "demo" ? "demo" : "empty"); sv.note = ""; render(root, ctl); return; }
+        if (v === "new" || v === "demo") { var nmk = String(sv.newMeter || "4/4").split("/"); proj.create(v === "demo" ? "demo" : "empty", v === "new" ? { num: Number(nmk[0]), den: Number(nmk[1]), bpm: sv.newBpm || 120 } : null); sv.newMeter = "4/4"; sv.newBpm = 120; sv.note = ""; render(root, ctl); return; } // §347 A62: 作ったら初めの値にもどす
+        if (v && v.indexOf("nm:") === 0) { sv.newMeter = /^(4\/4|3\/4|6\/8|12\/8)$/.test(v.substring(3)) ? v.substring(3) : "4/4"; renderProj(root, ctl); return; }
+        if (v && v.indexOf("nb:") === 0) { sv.newBpm = Math.max(20, Math.min(400, (sv.newBpm || 120) + Number(v.substring(3)))); renderProj(root, ctl); return; }
         if (v === "export") { proj.exportJson(); renderProj(root, ctl); return; }
         if (v === "import" && file) { file.value = ""; file.click(); return; }
         if (v === "wav") { wavExport(function () { if (st.view === "proj" && st.root === root) { renderProj(root, ctl); } }); renderProj(root, ctl); return; }
