@@ -1564,8 +1564,8 @@
     if (!PLAY || !PLAY.qzCompute || !gx || !gx.gv) { return { ok: false, why: "ノリを入れられませんでした" }; }
     var bn = M.cleanNotes(JSON.parse(J(base))), tmp = { id: c.id, type: "midi", start: c.start, len: c.len, offset: 0, loop: false, notes: bn, ext: {} };
     if (perf) { if (J(bn) !== J(base)) { return { ok: false, why: "弦の情報と音符の順がそろいません" }; } tmp.ext.perf = JSON.parse(J(perf)); delete tmp.ext.perf.qz; tmp.ext.perf.sig = PLAY.sigOf(bn); }
-    if (c.ext && c.ext.band) { tmp.ext.band = JSON.parse(J(c.ext.band)); } else if (c.ext && c.ext.xgen) { tmp.ext.xgen = JSON.parse(J(c.ext.xgen)); }
-    var r = PLAY.qzCompute(p, t, tmp, { grid: gx.grid, amt: gx.amt, sel: null, any: true, gv: gx.gv, gvT: !!gx.t, gvA: !!gx.a, sw: PLAY.gvSwingOf ? PLAY.gvSwingOf(p, tmp) : 0 });
+    if (c.ext && c.ext.band) { tmp.ext.band = JSON.parse(J(c.ext.band)); } if (c.ext && c.ext.xgen) { tmp.ext.xgen = JSON.parse(J(c.ext.xgen)); } // §347 A58: 🎸 のピアノ・ベース・ドラムは band と xgen の両方（スイング xgen.gv を写す ＝ 🌊 で入れたときと同じ格子）
+    var r = PLAY.qzCompute(p, t, tmp, { grid: gx.grid, amt: gx.amt, sel: null, any: true, gv: gx.gv, gvT: !!gx.t, gvA: !!gx.a, sw: PLAY.gvSwingOf ? PLAY.gvSwingOf(p, tmp) : 0, an: typeof gx.an === "number" ? gx.an : undefined }); // §347 A58: an ＝ 型の位相の基準（曲の小節）
     if (!r.ok) { return r; }
     var raw = r.items.map(function (it) { return it.n; }), out = { ok: true, notes: M.cleanNotes(JSON.parse(J(raw))), rec: r.rec };
     if (perf) { var pf = JSON.parse(J(perf)); if (J(out.notes) === J(raw)) { pf.str = r.items.map(function (it) { return it.s; }); pf.sig = PLAY.sigOf(out.notes); } else { pf.sig = ""; } if (r.rec) { pf.qz = JSON.parse(J(r.rec)); pf.qz.h = PLAY.sigOf(out.notes); } else { delete pf.qz; } out.perf = pf; } // 記録の形は qzWrite と同じ
@@ -1577,7 +1577,16 @@
     c.notes = M.cleanNotes(JSON.parse(JSON.stringify(rg.notes)));
     stampClip(c, more);
     if (rg.gvx && x) { x.gvx = JSON.parse(JSON.stringify(rg.gvx)); x.h = notesHash(M.cleanNotes(JSON.parse(JSON.stringify(rg.base)))); x.gvx.gh = notesHash(c.notes); if (rg.qz) { c.ext.qz = JSON.parse(JSON.stringify(rg.qz)); if (window.UGDawPlay && window.UGDawPlay.sigOf) { c.ext.qz.h = window.UGDawPlay.sigOf(c.notes); } } else { delete c.ext.qz; } } // 記録の形は A54 の qzWrite と同じ
-    else if (x && x.gvx) { delete x.gvx; }
+    else { if (x && x.gvx) { delete x.gvx; } delete c.ext.qz; } // §347 A58: 作りなおした音符に、前の補正の記録は関係ない（残すと「補正を外す」が新しい音符をずらす）
+  }
+  // §347 A58: 作ったまま（ノリの前）の音符が入ったクリップ c に、ノリの層 gx を 1 回だけ入れて書く（🎸 の作りなおし・切りわけで使う）。🎸 のストロークは perf ごと
+  function grooveClip(p, t, c, gx) {
+    if (!gx || !gx.gv || !c || !c.notes || !c.notes.length) { return { ok: false, why: "ノリを入れる音符がありません" }; }
+    var M = DM(), J = JSON.stringify, isS = !!(BAND() && BAND().isStrum(c)), gq = grooveOn(p, t, c, c.notes, gx, isS ? c.ext.perf : null);
+    if (!gq.ok) { return gq; }
+    if (isS) { c.notes = M.cleanNotes(JSON.parse(J(gq.notes))); c.ext.perf = gq.perf; c.ext.band.gvx = JSON.parse(J(gx)); c.ext.band.gvx.gh = notesHash(c.notes); }
+    else { putGen(c, { notes: gq.notes, base: JSON.parse(J(c.notes)), qz: gq.rec, gvx: gx }, {}); }
+    return { ok: true };
   }
   var SV = [[0.85, "弱く"], [1, "そのまま"], [1.15, "強く"]];
   function trackSnd(t) { return (t.ext && t.ext.xm) || (t.instrument && t.instrument.ext && t.instrument.ext.preset) || ""; }
@@ -1637,24 +1646,25 @@
     var r = genPart({ pat: pt, dens: dens, range: range, key: sp.key, kmode: sp.kmode, chords: gChs, bars: gBars, meter: gMet, type: sp.type, seed: seed, snd: trackSnd(t), sv: sv, nofill: x.nofill, end: endOf(c), gv: Number(x.gv) || 0 });
     if (!r.ok) { return r; }
     if (r.notes.length > 4000) { return { ok: false, why: "音符が 4000 をこえます" }; }
-    return { ok: true, clip: c, track: t, state: clipState(c), before: c.notes, notes: r.notes, r: r, end: endOf(c), gv: Number(x.gv) || 0, pat: pt, dens: dens, sv: sv, seed: seed, type: sp.type, spot: sp, T2: T2, same: JSON.stringify(M.cleanNotes(r.notes)) === JSON.stringify(c.notes) };
+    var st5 = clipState(c), gq5 = null;
+    if (st5 === "groove" && x.gvx) { gq5 = grooveOn(p, t, c, r.notes, x.gvx); if (!gq5.ok) { return gq5; } } // §347 A58: ノリつき ＝ 新しいパターン・密度の音符に、同じノリを 1 回だけ
+    return { ok: true, clip: c, track: t, state: st5, before: c.notes, notes: gq5 ? gq5.notes : r.notes, base: gq5 ? r.notes : null, qz: gq5 ? gq5.rec : null, gvx: gq5 ? x.gvx : null, r: r, end: endOf(c), gv: Number(x.gv) || 0, pat: pt, dens: dens, sv: sv, seed: seed, type: sp.type, spot: sp, T2: T2, same: JSON.stringify(M.cleanNotes(gq5 ? gq5.notes : r.notes)) === JSON.stringify(c.notes) };
   }
   // 差しかえ（how: "replace" 上書き ／ "newtrack" 別のトラック）。force: 手で直した・確かめられないクリップも上書きする（ユーザーが選んだとき）
   function swapApply(p, pl, how, force) {
     var M = DM(), c = pl.clip, x;
-    if (pl.strum && BAND()) { if (pl.state !== "gen" && !force) { return { ok: false, why: "手で直したクリップです" }; } BAND().putStrum(c, pl.notes, pl.perf, pl.band); return { ok: true, track: pl.track, clip: c, how: "replace" }; } // §347 A49: バンドのギター・ウクレレ
+    if (pl.strum && BAND()) { if (pl.state !== "gen" && pl.state !== "groove" && !force) { return { ok: false, why: "手で直したクリップです" }; } /* §347 A58: ノリつきも（regenStrum でノリを入れなおした音符） */ BAND().putStrum(c, pl.notes, pl.perf, pl.band); return { ok: true, track: pl.track, clip: c, how: "replace" }; } // §347 A49: バンドのギター・ウクレレ
     if (how === "newtrack") {
       var t = makeTrack(p, trackSnd(pl.track) || (pl.r.drum ? "@drum" : "xm-warmpiano"), (pl.track.name + "（差しかえ）").substring(0, 30));
       if (!t) { return { ok: false, why: "トラックは " + M.MAX_TRACKS + " 本までです" }; }
       var nc = M.newMidiClip(p, t, c.start, c.len, JSON.parse(JSON.stringify(pl.notes)), c.ext.name || "");
-      nc.ext.xgen = xgenOf(pl.r.set); stampClip(nc, { t: pl.type, sv: pl.sv !== 1 ? pl.sv : undefined, end: pl.end ? 1 : 0, gv: pl.gv || undefined });
+      nc.ext.xgen = xgenOf(pl.r.set); putGen(nc, { notes: pl.notes, base: pl.base, qz: pl.qz, gvx: pl.gvx }, { t: pl.type, sv: pl.sv !== 1 ? pl.sv : undefined, end: pl.end ? 1 : 0, gv: pl.gv || undefined }); // §347 A58: ノリつきはノリの層ごと
       return { ok: true, track: t, clip: nc, how: how };
     }
-    if (pl.state !== "gen" && !force) { return { ok: false, why: "このクリップは" + STATE_LBL[pl.state] + "ので、上書きするか、別のトラックに作るかを選んでください" }; }
-    c.notes = M.cleanNotes(JSON.parse(JSON.stringify(pl.notes)));
+    if (pl.state !== "gen" && pl.state !== "groove" && !force) { return { ok: false, why: "このクリップは" + STATE_LBL[pl.state] + "ので、上書きするか、別のトラックに作るかを選んでください" }; }
     var keepName = c.ext.name, xp = c.ext.xpart;
     c.ext.xgen = xgenOf(pl.r.set); if (xp) { c.ext.xpart = xp; } c.ext.name = keepName;
-    stampClip(c, { t: pl.type, sv: pl.sv !== 1 ? pl.sv : undefined, end: pl.end ? 1 : 0, gv: pl.gv || undefined });
+    putGen(c, { notes: pl.notes, base: pl.base, qz: pl.qz, gvx: pl.gvx }, { t: pl.type, sv: pl.sv !== 1 ? pl.sv : undefined, end: pl.end ? 1 : 0, gv: pl.gv || undefined }); // §347 A58: ノリつきはノリを入れなおした音符・記録・指紋（上書きしたときは前の記録を消す）
     return { ok: true, track: pl.track, clip: c, how: "replace" };
   }
   // セクションの中の伴奏のクリップ（トラックの順）
@@ -1677,7 +1687,7 @@
     for (i = 0; i < list.length; i++) {
       var it = list[i], ti = -1;
       for (k = 0; k < T.tracks.length; k++) { if (!used[k] && famOfTplTrack(T.tracks[k]) === it.fam) { var P = pat(T.tracks[k][1]); var m0 = M.meterAt(p, it.clip.start); if (P.m.indexOf(meterKey(m0.num, m0.den)) >= 0 || (partFor(T.tracks[k], "A") && pat(partFor(T.tracks[k], "A").pat).m.indexOf(meterKey(m0.num, m0.den)) >= 0)) { ti = k; break; } } }
-      if (it.state !== "gen") { items.push({ track: it.track, clip: it.clip, skip: STATE_LBL[it.state] }); continue; }
+      if (it.state !== "gen" && it.state !== "groove") { items.push({ track: it.track, clip: it.clip, skip: STATE_LBL[it.state] }); continue; } // §347 A58: ノリつきも（ノリを入れなおす）
       if (ti < 0) { items.push({ track: it.track, clip: it.clip, skip: "合う楽器がない" }); continue; }
       var pl = swapPlan(p, { clip: it.clip.id, src: "tpl", tpl: T.id, ti: ti, seed: seed });
       if (!pl.ok) { items.push({ track: it.track, clip: it.clip, skip: pl.why }); continue; }
@@ -1737,7 +1747,7 @@
     if (pl.ok) {
       x += '<div class="dxm-prev small">' + (pl.spot.b0 + 1) + '〜' + (pl.spot.b0 + pl.spot.bars) + ' 小節・弾き方 ' + SECT[pl.type][0] + '・音符 ' + f.clip.notes.length + ' → ' + pl.notes.length + (pl.same ? '（いまと同じ）' : '') + '</div>';
       x += '<div class="dxm-go">' + pvBtn("ao", "&#x25B6;&#xFE0F; いま") + pvBtn("an", "&#x25B6;&#xFE0F; 差しかえ後") + '</div><div class="dxm-go">';
-      if (pl.state === "gen") { x += '<button class="modal-btn dxm-b dxm-main" data-xm="aApply">&#x1F501; 差しかえる（↶ で戻せる）</button>'; }
+      if (pl.state === "gen" || pl.state === "groove") { x += (pl.state === "groove" ? '<p class="small">&#x1F30A; ノリつきです。新しいパターンの音符に、同じノリを入れなおします（重ねません）。</p>' : '') + '<button class="modal-btn dxm-b dxm-main" data-xm="aApply">&#x1F501; 差しかえる（↶ で戻せる）</button>'; } // §347 A58
       else { x += '<p class="small dxm-warn">&#x26A0;&#xFE0F; このクリップは「' + STATE_LBL[pl.state] + '」です。上書きすると、いまの音符は消えます（↶ で戻せます）。</p><button class="modal-btn dxm-b" data-xm="aForce">上書きする</button>'; }
       x += '<button class="modal-btn dxm-b" data-xm="aNew">別のトラックに作る</button><button class="modal-btn dxm-b" data-xm="aBack">やめる</button></div>';
     } else { x += '<div class="daw-msg dxm-msg">&#x26A0;&#xFE0F; ' + esc(pl.why) + '</div><div class="dxm-go"><button class="modal-btn dxm-b" data-xm="aBack">やめる</button></div>'; }
@@ -2841,13 +2851,13 @@
       for (j = 0; j < t.clips.length; j++) {
         var c = t.clips[j];
         if (BAND() && BAND().isStrum(c) && c.start >= sec.tick && c.start < sec.tick + sec.len) { // §347 A49: バンドのギター・ウクレレも同じ起伏（密度・強さ）
-          if (BAND().clipState(c) !== "gen") { out.keep.push(t.name); continue; }
+          var sb2 = BAND().clipState(c); if (sb2 !== "gen" && sb2 !== "groove") { out.keep.push(t.name); continue; } // §347 A58: ノリつきも（regenStrum がノリを入れなおす）
           var re2 = BAND().regenStrum(p, t, c, songChords(p), undefined, { dens: E[2], sv: E[3] });
           if (!re2.ok) { out.skip.push(t.name + "（" + re2.why + "）"); continue; }
-          out.items.push({ clip: c, track: t, plan: { ok: true, strum: true, clip: c, track: t, notes: re2.notes, perf: re2.perf, band: re2.band, state: "gen" } }); out.n++; continue;
+          out.items.push({ clip: c, track: t, plan: { ok: true, strum: true, clip: c, track: t, notes: re2.notes, perf: re2.perf, band: re2.band, state: sb2 } }); out.n++; continue;
         }
         if (c.type !== "midi" || c.start < sec.tick || c.start >= sec.tick + sec.len || !c.ext || !c.ext.xgen || !c.ext.xgen.pat) { continue; }
-        if (clipState(c) !== "gen") { out.keep.push(t.name); continue; }
+        var se2 = clipState(c); if (se2 !== "gen" && se2 !== "groove") { out.keep.push(t.name); continue; } // §347 A58: ノリつきも（swapPlan がノリを入れなおす）
         var sp = swapPlan(p, { clip: c.id, src: "pat", pat: c.ext.xgen.pat, dens: E[2], sv: E[3] });
         if (!sp.ok) { out.skip.push(t.name + "（" + sp.why + "）"); continue; }
         out.items.push({ clip: c, track: t, plan: sp }); out.n++;
@@ -3781,7 +3791,7 @@
     METERS: METERS, patFor: patFor, meterPlan: meterPlan, meterProject: meterProject,
     GROOVES: GROOVES, swingTicks: swingTicks, applyGroove: applyGroove, songGroove: songGroove, groovePlan: groovePlan, grooveApply: grooveApply, grooveTab: grooveTab,
     endOf: endOf, chordName: chordName, songBars: songBars, regenClip: regenClip, chordPlan: chordPlan, chordApply: chordApply, chordParse: chordParse, chordCands: chordCands, chordQuickPlan: chordQuickPlan, chordQuickApply: chordQuickApply, chordName: chordName, CHORDS: CHORDS, deriveChords: deriveChords, chordOpen: chordOpen, chordTab: chordTab,
-    notesHash: notesHash, stampClip: stampClip, clipState: clipState, grooveOn: grooveOn, putGen: putGen, clipSpot: clipSpot, genPart: genPart, swapPlan: swapPlan, swapApply: swapApply, secClips: secClips, sectionSwapPlan: sectionSwapPlan, sectionSwapApply: sectionSwapApply, famOfTrack: famOfTrack, arrTab: arrTab, STATE_LBL: STATE_LBL,
+    notesHash: notesHash, stampClip: stampClip, clipState: clipState, grooveOn: grooveOn, putGen: putGen, grooveClip: grooveClip, clipSpot: clipSpot, genPart: genPart, swapPlan: swapPlan, swapApply: swapApply, secClips: secClips, sectionSwapPlan: sectionSwapPlan, sectionSwapApply: sectionSwapApply, famOfTrack: famOfTrack, arrTab: arrTab, STATE_LBL: STATE_LBL,
     secTypeOfName: secTypeOfName, songKey: songKey, songChords: songChords, putChords: putChords, planChords: planChords, partPlan: partPlan, partApply: partApply, partInit: partInit, partHtml: partHtml,
     GENRES: GENRES, MOODS: MOODS, FAMS: FAMS, BPMS: BPMS, TPL_KEY: TPL_KEY, famsOf: famsOf, bpmBand: bpmBand, hayOf: hayOf, tplMatch: tplMatch, tplSearch: tplSearch, tplPrefs: tplPrefs, tplFav: tplFav, tplUsed: tplUsed, tplRefresh: tplRefresh,
     SECT: SECT, SECT_ORDER: SECT_ORDER, SECT_DEF: SECT_DEF, FORMS: FORMS, formOf: formOf, formBars: formBars, partFor: partFor, progFor: progFor, audit: audit,

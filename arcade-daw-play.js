@@ -918,7 +918,7 @@
     var M = DM(), any = !!(o && o.any), why = qzWhy(p, c, any);
     if (why) { return { ok: false, why: why }; }
     var kind = qzKind(p, t, c), K = QZ_KIND[kind], amt = Math.max(0, Math.min(100, Math.round(Number(o && o.amt)) || 0)), grid = o && o.grid ? String(o.grid) : (kind === "drum" ? "16" : "16"), sel = o && o.sel ? o.sel : null;
-    var rec = qzOf(c), items = qzItems(c), un = { restored: 0, missing: 0, collide: 0, left: [] }, legacy = "", gv = o && o.gv ? o.gv : null, gvT = !gv || o.gvT !== false, gvA = !!(gv && o.gvA !== false), dv = {}, gvSkip = 0, anchor = M.tickToBar(p, c.start).bar - 1; // §347 A54: 🌊 ノリの型
+    var rec = qzOf(c), items = qzItems(c), un = { restored: 0, missing: 0, collide: 0, left: [] }, legacy = "", gv = o && o.gv ? o.gv : null, gvT = !gv || o.gvT !== false, gvA = !!(gv && o.gvA !== false), dv = {}, gvSkip = 0, anchor = o && typeof o.an === "number" && isFinite(o.an) ? Math.round(o.an) : M.tickToBar(p, c.start).bar - 1; // §347 A54: 🌊 ノリの型（A58: o.an ＝ 型の 1 小節目にする曲の小節・無ければクリップの頭）
     if (rec && rec.v !== 2) { // A45 の記録（音符の写し）: 手で直していなければ元に戻してから・直していたら記録だけ捨てる（いまの音符から）
       if (rec.h === sigOf(c.notes)) { items = rec.orig.map(function (n, i) { return { n: n.slice(), s: isArr(rec.ostr) && typeof rec.ostr[i] === "number" ? rec.ostr[i] : -1, i: i }; }); legacy = "restored"; } else { legacy = "dropped"; }
       rec = null;
@@ -988,7 +988,7 @@
   function qzPlan(host, cid, o) {
     var p = host.project(), M = DM(), f = M.findClip(p, cid);
     if (!f) { return { ok: false, why: "録ったクリップを選んでください" }; }
-    var r = qzCompute(p, f.track, f.clip, { grid: o.grid, amt: o.amt, sel: o.sel !== undefined ? o.sel : qzSelOf(p, f.clip), any: !!o.any, gv: o.gv || null, gvT: o.gvT, gvA: o.gvA, sw: Number(o.sw) || 0 }); // §347 A54・A57（sw ＝ スイング）
+    var r = qzCompute(p, f.track, f.clip, { grid: o.grid, amt: o.amt, sel: o.sel !== undefined ? o.sel : qzSelOf(p, f.clip), any: !!o.any, gv: o.gv || null, gvT: o.gvT, gvA: o.gvA, sw: Number(o.sw) || 0, an: o.an }); // §347 A54・A57（sw ＝ スイング）・A58（an ＝ 型の位相の基準）
     if (r.ok) { r.f = f; r.c = f.clip; r.qz = qzOf(f.clip); }
     return r;
   }
@@ -1122,7 +1122,7 @@
     var snap = host.snap(), X9 = window.UGXmas, B9 = window.UGBand, isS = !!(B9 && B9.isStrum(pl.c)), xg = isS ? pl.c.ext.band : (pl.c.ext && pl.c.ext.xgen && pl.c.ext.xgen.pat ? pl.c.ext.xgen : null), pre = isS ? B9.clipState(pl.c) : (xg && X9 ? X9.clipState(pl.c) : ""); // §347 A57: 🎸 のストロークはノリの層を band.gvx に
     qzWrite(pl.c, pl);
     // §347 A56: 作ったまま（ノリつき）の伴奏 ＝ ノリの層を残す（コードを変えると、作りなおした音符に同じノリを 1 回だけ入れなおす）。手で直した伴奏は いままでどおり記録だけ
-    if (xg && X9) { if (pre === "gen" || pre === "groove") { xg.gvx = { v: 1, gv: copy(pl.gv), amt: pl.amt, t: ui.gvT ? 1 : 0, a: ui.gvA ? 1 : 0, grid: pl.gv.grid, gh: X9.notesHash(pl.c.notes) }; } else { delete xg.gvx; } }
+    if (xg && X9) { if (pre === "gen" || pre === "groove") { xg.gvx = { v: 1, gv: copy(pl.gv), amt: pl.amt, t: ui.gvT ? 1 : 0, a: ui.gvA ? 1 : 0, grid: pl.gv.grid, an: DM().tickToBar(host.project(), pl.c.start).bar - 1, gh: X9.notesHash(pl.c.notes) }; /* §347 A58: an ＝ 型の 1 小節目にする曲の小節（いまのクリップの頭） */ } else { delete xg.gvx; } }
     host.commit(snap, "", pl.f.track.id, pl.c.id);
     return pl;
   }

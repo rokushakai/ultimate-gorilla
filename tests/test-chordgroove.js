@@ -97,9 +97,9 @@ module.exports = async function () {
   T.groove("bass", 50); var gp = T.X.groovePlan(T.D.project(), { amt: 75 }), gi = gp.items.filter(function (z) { return z.clip.id === T.clip("bass").id; })[0];
   ok(gi && gi.act === "keep" && /ノリ/.test(gi.why), "🥁 swing amount: a 'groove' clip is kept with a reason (the groove is not thrown away)", gi && [gi.act, gi.why]);
 
-  // 🎸 もう一度（同じ設定）→ ノリつきのクリップは理由つきで残す（勝手にノリを捨てない）
+  // 🎸 もう一度（同じ設定）→ A56 では理由つきで残した。§347 A58 から作りなおして同じノリを 1 回だけ入れなおす（同じ音符になる）
   var bj = J(T.clip("bass").notes), rb = T.B.apply(T.D.project(), (function () { var c0 = T.B.defCfg(); c0.parts.gtr.on = false; return c0; })(), { kind: "all" }, {});
-  ok(rb.ok && rb.items.some(function (x) { return x.part === "bass" && x.act === "keep" && /ノリ/.test(x.why); }) && J(T.clip("bass").notes) === bj && T.X.clipState(T.clip("bass")) === "groove", "🎸 band again: the 'groove' bass is kept with a reason, notes unchanged", rb.items && rb.items.filter(function (x) { return x.part === "bass"; }).map(function (x) { return x.act + ":" + x.why; }));
+  ok(rb.ok && rb.items.some(function (x) { return x.part === "bass" && x.act === "regen" && /ノリを入れなおしました/.test(x.why); }) && J(T.clip("bass").notes) === bj && T.X.clipState(T.clip("bass")) === "groove", "🎸 band again (same settings): A56 kept the 'groove' bass; since A58 it is regenerated with the same groove once → identical notes, still 'groove'", rb.items && rb.items.filter(function (x) { return x.part === "bass"; }).map(function (x) { return x.act + ":" + x.why; }));
 
   // A19 その場のコード編集（chordQuickPlan → chordQuickApply）も同じ: ノリのままついてくる。🌊 の画面はそう書く
   var Q = song(PROG); Q.groove("piano", 50); var qq = Q.X.chordQuickPlan(Q.D.project(), 1, "ii", "keep");

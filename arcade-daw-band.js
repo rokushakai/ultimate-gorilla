@@ -214,7 +214,12 @@
   }
   // 範囲 [a, b) にかかるクリップから、範囲の中を外す（外の部分は元の音符のまま・作ったままなら印をつけなおす）
   function cutOut(p, t, c, a, b) {
-    var M = DM(), st = clipState(c), s0 = c.start, e0 = c.start + c.len, perfOk = c.ext.perf && st === "gen" ? c.ext.perf : null, str = perfOk ? perfOk.str : null, i;
+    var M = DM(), st = clipState(c), gx = null, i;
+    if (st === "groove") { // §347 A58: ノリつき ＝ いったんノリを外して作ったままにしてから切る → 残った部分に同じノリ（同じ基準の小節）を入れなおす
+      var g0 = gvxOf(c), un = PL().qzUndoCompute(p, t, c, { sel: null });
+      if (g0 && un.ok) { gx = copy(g0); if (typeof gx.an !== "number") { gx.an = M.tickToBar(p, c.start).bar - 1; } PL().qzWrite(c, un); st = clipState(c); if (st !== "gen") { gx = null; } }
+    }
+    var s0 = c.start, e0 = c.start + c.len, perfOk = c.ext.perf && st === "gen" ? c.ext.perf : null, str = perfOk ? perfOk.str : null;
     var L = [], LS = [], R = [], RS = [];
     for (i = 0; i < c.notes.length; i++) {
       var n = c.notes[i], at = s0 + n[0];
@@ -230,21 +235,24 @@
       var nc = M.newMidiClip(p, t, b, e0 - b, R, c.ext.name || "");
       var keep = copy(c.ext); delete keep.perf; delete keep.name; for (var k in keep) { if (keep.hasOwnProperty(k)) { nc.ext[k] = keep[k]; } }
       mark(nc, R, RS);
+      if (gx && nc.notes.length) { X().grooveClip(p, t, nc, gx); }
     }
-    if (a > s0) { c.len = a - s0; c.notes = M.cleanNotes(L); mark(c, L, LS); } else { M.deleteClip(p, c.id); }
+    if (a > s0) { c.len = a - s0; c.notes = M.cleanNotes(L); mark(c, L, LS); if (gx && c.notes.length) { X().grooveClip(p, t, c, gx); } } else { M.deleteClip(p, c.id); }
   }
+  // §347 A58: クリップのノリの層（🎸 のストローク ＝ band.gvx・伴奏 ＝ xgen.gvx）
+  function gvxOf(c) { var x = c && c.ext; return x ? (x.band && x.band.kind === "strum" ? x.band.gvx : (x.xgen && x.xgen.gvx)) || null : null; }
   // 1 つのブロック × 1 つの楽器
   function doPart(p, cfg, blk, P, opt, rep) {
-    var M = DM(), e = eff(cfg, P.id, blk.id), t = bandTrack(p, P.id), it = { blk: blk, part: P.id, act: "", why: "", n: 0 }, i;
+    var M = DM(), e = eff(cfg, P.id, blk.id), t = bandTrack(p, P.id), it = { blk: blk, part: P.id, act: "", why: "", n: 0 }, i, gx = null;
     var ov = t ? t.clips.filter(function (c) { return c.start < blk.b && c.start + c.len > blk.a; }) : [];
     for (i = 0; i < ov.length; i++) {
       var st = clipState(ov[i]);
       if (st === "none") { it.act = "skip"; it.why = "このトラックの同じ所に、バンドで作ったものでないクリップがあります（変えません）"; rep.items.push(it); return; }
       if (st === "edited" && !opt.force) { it.act = "keep"; it.why = "手で直したクリップがあります（残します）"; rep.items.push(it); return; }
-      if (st === "groove" && !opt.force) { it.act = "keep"; it.why = "🌊 ノリを入れたクリップがあります（残します・コードを変えるとノリのままついてきます）"; rep.items.push(it); return; } // §347 A56: 勝手にノリを捨てない
+      if (st === "groove" && !gx) { gx = copy(gvxOf(ov[i])); if (typeof gx.an !== "number") { gx.an = M.tickToBar(p, ov[i].start).bar - 1; } } // §347 A58: ノリつき ＝ 作りなおして、同じノリ（同じ基準の小節）を 1 回だけ入れなおす
     }
     if (!e.on) {
-      if (ov.length) { ov.forEach(function (c) { cutOut(p, t, c, blk.a, blk.b); }); it.act = "del"; it.why = e.sec ? "このセクションはなし" : "OFF"; rep.items.push(it); return; }
+      if (ov.length) { ov.forEach(function (c) { cutOut(p, t, c, blk.a, blk.b); }); it.act = "del"; it.why = (e.sec ? "このセクションはなし" : "OFF") + (gx ? "（🌊 ノリも消えます）" : ""); rep.items.push(it); return; }
       it.act = "off"; rep.items.push(it); return;
     }
     var rs = resolvePat(P, e.pat, blk.meter);
@@ -264,9 +272,10 @@
       if (rs.my) { g.perf.gen.my = copy(rs.my); } // §347 A43: 自分のパターンの中身を写す（ほかの端末でも作りなおせる）
       putStrum(c, g.notes, g.perf, band);
     }
+    if (gx) { var gr = X().grooveClip(p, t, c, gx); it.gv = gr.ok; it.why = gr.ok ? "🌊 ノリを入れなおしました" : "🌊 ノリを入れなおせませんでした（" + gr.why + "）"; }
     t.clips.sort(function (x, y) { return x.start - y.start; });
     it.act = ov.length ? "regen" : "new"; it.n = c.notes.length; it.pat = rs.pat; it.patName = rs.name; it.sub = rs.sub; it.cid = c.id; it.tid = t.id;
-    if (g.skip && g.skip.length) { it.why = "押さえ方の無いコード: " + g.skip.slice(0, 3).join("・"); }
+    if (g.skip && g.skip.length) { it.why = (it.why ? it.why + "・" : "") + "押さえ方の無いコード: " + g.skip.slice(0, 3).join("・"); }
     rep.items.push(it); rep.notes += it.n;
   }
   // 曲を直す（plan は写しの曲で・apply は本物の曲で同じものを呼ぶ ＝ 見本と結果が同じ）→ { ok, why, items, blocks, ... }
