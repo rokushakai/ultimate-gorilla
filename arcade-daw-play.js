@@ -678,7 +678,7 @@
   function prefsSave() { try { var ls = window.localStorage; if (ls) { ls.setItem(PREF_KEY, JSON.stringify({ lowG: ui.lowG, manual: ui.manual, inst: ui.inst, capo: ui.capo, cmode: ui.cmode })); } } catch (e) {} }
 
   // ---------- パネル ----------
-  var ui = { tid: "", lowG: false, manual: 0, chord: "C", auto: true, rec: null, msg: "", last: null, outs: [null, null, null, null, null, null], host: null, ptr: {}, mode: "new", cid: "", loop: false, hear: null, conf: "", inst: "uke", capo: 0, cmode: "snd", gsrc: "song", gcid: "", gpat: "folk", genOpen: false, myOpen: false, myCid: "", myBar: 1, myBars: 1, myName: "", myDel: "", prng: "bars", pbar: 1, pbars: 1, pcid: "", proll: 1, poroll: 0, cunit: "bar", comp: null, compOpen: false, crec: null, cres: null, ckOpen: false, ckbar: 1, ckbars: 8, ckloop: false, ckunit: "bar", cover: "empty", cclip: true, ckdone: false, qzOpen: false, qgrid: "16", qamt: 50, qconf: "", qsel: "all", qb0: 1, qb1: 1, qcid: "", pplay: false, quant: true, held: {}, sus: false, susHeld: [], oct: 4, ret: null, retTok: null, gvSrc: "", gvBar: 1, gvBars: 1, gvGrid: "16", gvAmt: 75, gvT: true, gvA: true, gvCid: "", gvOpen: false, mo: null };
+  var ui = { tid: "", lowG: false, manual: 0, chord: "C", auto: true, rec: null, msg: "", last: null, outs: [null, null, null, null, null, null], host: null, ptr: {}, mode: "new", cid: "", loop: false, hear: null, conf: "", inst: "uke", capo: 0, cmode: "snd", gsrc: "song", gcid: "", gpat: "folk", genOpen: false, myOpen: false, myCid: "", myBar: 1, myBars: 1, myName: "", myDel: "", prng: "bars", pbar: 1, pbars: 1, pcid: "", proll: 1, poroll: 0, cunit: "bar", comp: null, compOpen: false, crec: null, cres: null, ckOpen: false, ckbar: 1, ckbars: 8, ckloop: false, ckunit: "bar", cover: "empty", cclip: true, ckdone: false, qzOpen: false, qgrid: "16", qamt: 50, qconf: "", qsel: "all", qb0: 1, qb1: 1, qcid: "", pplay: false, quant: true, held: {}, sus: false, susHeld: [], oct: 4, ret: null, retTok: null, gvSrc: "", gvBar: 1, gvBars: 1, gvGrid: "16", gvAmt: 75, gvT: true, gvA: true, gvCid: "", gvOpen: false, gvScope: "clip", gvSec: "", gvRep: false, mo: null };
   function IN() { return INST[ui.inst] || INST.uke; }
   // いまの楽器でコードが弾けるか（押さえ方がある）
   function chordOk(nm) { if (ui.inst === "gtr") { return !!gtrShapeOf(nm, 0); } if (ui.inst === "uke") { return !!shapeOf(nm); } var c = C(); try { return !!(c && nm && c.parse(String(nm))); } catch (e) { return false; } }
@@ -1119,12 +1119,75 @@
     var pl = gvPlan(host);
     if (!pl.ok) { return pl; }
     if (!pl.rec) { return { ok: false, why: "動かす音・強さを変える音がありません（もう型のとおりか、拍子が型とちがいます）" }; }
-    var snap = host.snap(), X9 = window.UGXmas, B9 = window.UGBand, isS = !!(B9 && B9.isStrum(pl.c)), xg = isS ? pl.c.ext.band : (pl.c.ext && pl.c.ext.xgen && pl.c.ext.xgen.pat ? pl.c.ext.xgen : null), pre = isS ? B9.clipState(pl.c) : (xg && X9 ? X9.clipState(pl.c) : ""); // §347 A57: 🎸 のストロークはノリの層を band.gvx に
-    qzWrite(pl.c, pl);
-    // §347 A56: 作ったまま（ノリつき）の伴奏 ＝ ノリの層を残す（コードを変えると、作りなおした音符に同じノリを 1 回だけ入れなおす）。手で直した伴奏は いままでどおり記録だけ
-    if (xg && X9) { if (pre === "gen" || pre === "groove") { xg.gvx = { v: 1, gv: copy(pl.gv), amt: pl.amt, t: ui.gvT ? 1 : 0, a: ui.gvA ? 1 : 0, grid: pl.gv.grid, an: DM().tickToBar(host.project(), pl.c.start).bar - 1, gh: X9.notesHash(pl.c.notes) }; /* §347 A58: an ＝ 型の 1 小節目にする曲の小節（いまのクリップの頭） */ } else { delete xg.gvx; } }
+    var snap = host.snap();
+    gvWrite(host.project(), pl.c, pl, gvPre(pl.c), ui.gvT, ui.gvA);
     host.commit(snap, "", pl.f.track.id, pl.c.id);
     return pl;
+  }
+  // §347 A56〜A58・A61: 書く前の状態（🎸 のストローク ＝ UGBand・伴奏 ＝ UGXmas・ほか ＝ ""）
+  function gvPre(c) { var X9 = window.UGXmas, B9 = window.UGBand; if (B9 && B9.isStrum(c)) { return B9.clipState(c); } return c.ext && c.ext.xgen && c.ext.xgen.pat && X9 ? X9.clipState(c) : ""; }
+  // 1 つのクリップに 🌊 のノリを書く（A48 の記録 qzWrite ＋ ノリの層 gvx）。1 つずつでも、まとめても、この道だけ
+  function gvWrite(p, c, pl, pre, gvT, gvA) {
+    var X9 = window.UGXmas, B9 = window.UGBand, isS = !!(B9 && B9.isStrum(c)), xg = isS ? c.ext.band : (c.ext && c.ext.xgen && c.ext.xgen.pat ? c.ext.xgen : null); // §347 A57: 🎸 のストロークはノリの層を band.gvx に
+    qzWrite(c, pl);
+    // §347 A56: 作ったまま（ノリつき）の伴奏 ＝ ノリの層を残す（コードを変えると、作りなおした音符に同じノリを 1 回だけ入れなおす）。手で直した伴奏は いままでどおり記録だけ
+    if (xg && X9) { if (pre === "gen" || pre === "groove") { xg.gvx = { v: 1, gv: copy(pl.gv), amt: pl.amt, t: gvT ? 1 : 0, a: gvA ? 1 : 0, grid: pl.gv.grid, an: DM().tickToBar(p, c.start).bar - 1, gh: X9.notesHash(c.notes) }; /* §347 A58: an ＝ 型の 1 小節目にする曲の小節（いまのクリップの頭） */ } else { delete xg.gvx; } }
+  }
+  // ---------- §347 A61: 🌊 をまとめて入れる（えらんだクリップ／セクションのバンド伴奏全部／曲のバンド伴奏全部）----------
+  // 型は 1 回だけ作る（gvTemplate）。クリップごとの計算は見本で 1 回（qzPlan）・試聴も確定も同じ計算の結果を使う。確定は全部入れるか、どれも入れないか（↶ 1 回）
+  function gvKey(g) { return g ? JSON.stringify({ gv: g.gv, amt: g.amt, t: g.t ? 1 : 0, a: g.a ? 1 : 0, grid: g.grid }) : ""; }
+  function gvxOf(c) { var x = c && c.ext; return x ? (x.band && x.band.kind === "strum" ? x.band.gvx : (x.xgen && x.xgen.gvx)) || null : null; }
+  function gvScopeRange(p) {
+    var M = DM();
+    if (ui.gvScope === "sec") { var L = M.sectionsOf(p).filter(function (z) { return z.id === ui.gvSec; })[0]; return L ? { a: L.tick, b: L.tick + L.len, name: L.name } : null; }
+    return { a: 0, b: M.songEndTick(p), name: "曲全体" };
+  }
+  function gvBulkPlan(host) {
+    var p = host.project(), B9 = window.UGBand, tp = gvTemplate(host), out = { ok: false, items: [], n: 0, why: "" };
+    if (!tp.ok) { return tp; }
+    if (!ui.gvT && !ui.gvA) { return { ok: false, why: "タイミングかアクセントのどちらかを ON にしてください", items: [] }; }
+    var rg = gvScopeRange(p);
+    if (!rg) { return { ok: false, why: "セクションを選んでください", items: [] }; }
+    var sc = /^c:/.test(ui.gvSrc) ? ui.gvSrc.substring(2) : "", nk = gvKey({ gv: tp.gv, amt: ui.gvAmt, t: ui.gvT, a: ui.gvA, grid: tp.gv.grid });
+    gvTargets(host, sc).filter(function (x) { return B9 && B9.isBand(x.c) && x.c.start >= rg.a && x.c.start < rg.b; }).forEach(function (x) {
+      var st = B9.clipState(x.c), it = { c: x.c, t: x.t, kind: x.kind, name: x.name, act: "", why: "", pre: st };
+      out.items.push(it);
+      if (st !== "gen" && st !== "groove") { it.act = "skip"; it.why = st === "edited" ? "手で直した（変えない）" : "バンドで作ったままでない（変えない）"; return; }
+      if (st === "groove") { var g0 = gvxOf(x.c); if (gvKey(g0) === nk) { it.act = "same"; it.why = "同じノリが入っている（そのまま）"; return; } if (!ui.gvRep) { it.act = "keep"; it.why = "ちがうノリが入っている（「ちがうノリも置きかえる」が OFF）"; return; } }
+      var r = qzPlan(host, x.c.id, gvOpts(tp.gv, p, x.c));
+      if (!r.ok) { it.act = "skip"; it.why = r.why; return; }
+      if (!r.rec) { it.act = "skip"; it.why = "動かす音・強さを変える音がない（もう型のとおりか、拍子が型とちがう）"; return; }
+      r.gv = tp.gv; it.act = st === "groove" ? "replace" : "apply"; it.pl = r; // gvPlan と同じ（型を結果に）
+    });
+    out.n = out.items.filter(function (z) { return z.act === "apply" || z.act === "replace"; }).length;
+    out.ok = out.items.length > 0; out.gv = tp.gv; out.rg = rg;
+    if (!out.ok) { out.why = "この範囲に 🎸 バンドの伴奏がありません"; }
+    return out;
+  }
+  function gvBulkApply(host) {
+    if (ui.rec || ui.crec) { return { ok: false, why: "録っているあいだはできません" }; }
+    var pl = gvBulkPlan(host);
+    if (!pl.ok) { return pl; }
+    var todo = pl.items.filter(function (z) { return z.act === "apply" || z.act === "replace"; }), p = host.project(), B9 = window.UGBand, snap, k;
+    if (!todo.length) { return { ok: false, why: "入れられるクリップがありません（" + pl.items.map(function (z) { return z.why; }).filter(function (w, i, a) { return w && a.indexOf(w) === i; }).join("・") + "）", plan: pl }; }
+    snap = host.snap();
+    try {
+      for (k = 0; k < todo.length; k++) { var it = todo[k]; gvWrite(p, it.c, it.pl, it.pre, ui.gvT, ui.gvA); if (B9.clipState(it.c) !== "groove") { throw new Error("「" + it.name + "」に入れられませんでした"); } }
+    } catch (e) { host.restore(snap); return { ok: false, why: "一部に入れられなかったので、どのクリップも変えていません（" + (e && e.message ? e.message : e) + "）", plan: pl }; }
+    host.commit(snap, "", "", "");
+    return { ok: true, n: todo.length, plan: pl };
+  }
+  function gvBulkHear(host, which) {
+    var p = host.project(), M = DM();
+    if (ui.hear && ui.hear.cid === "bulk" && ui.hear.id === which && host.hearing(ui.hear.tok)) { stopHear(host); return { ok: true, stopped: true }; }
+    stopHear(host);
+    var pl = gvBulkPlan(host);
+    if (!pl.ok) { return pl; }
+    var shadow = copy(p), tok = {};
+    if (which === "bn") { pl.items.forEach(function (it) { if (it.pl) { var sf = M.findClip(shadow, it.c.id); if (sf) { sf.clip.notes = M.cleanNotes(it.pl.items.map(function (q) { return q.n.slice(); })); } } }); }
+    if (!host.hear(shadow, pl.rg.a, Math.max(pl.rg.a + 1, Math.min(pl.rg.b, M.songEndTick(p))), tok)) { return { ok: false, why: host.msg() || "鳴らせませんでした" }; }
+    ui.hear = { cid: "bulk", id: which, tok: tok };
+    return { ok: true };
   }
   function gvHear(host, which) {
     var p = host.project(), M = DM(), cid = ui.gvCid;
@@ -1141,6 +1204,21 @@
     ui.hear = { cid: cid, id: which, tok: tok };
     return { ok: true };
   }
+  function gvAmtHtml(dis) { return '<div class="dpl-row small">強さ ' + QZ_AMTS.map(function (a0) { return '<button class="modal-btn daw-small' + (ui.gvAmt === a0 ? ' daw-on' : '') + '" data-pl="gva:' + a0 + '"' + dis + '>' + a0 + '%</button>'; }).join("") + '</div><div class="dpl-row small"><button class="modal-btn daw-small' + (ui.gvT ? ' daw-on' : '') + '" data-pl="gvt" aria-pressed="' + ui.gvT + '"' + dis + '>&#x23F1;&#xFE0F; タイミング ' + (ui.gvT ? 'ON' : 'OFF') + '</button><button class="modal-btn daw-small' + (ui.gvA ? ' daw-on' : '') + '" data-pl="gvac" aria-pressed="' + ui.gvA + '"' + dis + '>&#x1F4A5; アクセント ' + (ui.gvA ? 'ON' : 'OFF') + '</button></div>'; }
+  // §347 A61: まとめて入れるときの見本（数・入れない理由）と確定
+  function gvBulkHtml(host, dis) {
+    var pl = gvBulkPlan(host), h = gvAmtHtml(dis), i;
+    h += '<div class="dpl-row small"><button class="modal-btn daw-small' + (ui.gvRep ? ' daw-on' : '') + '" data-pl="gvrep" aria-pressed="' + ui.gvRep + '"' + dis + '>&#x1F501; ちがうノリも置きかえる ' + (ui.gvRep ? 'ON' : 'OFF') + '</button></div>';
+    if (!pl.ok) { return h + '<div class="dpl-row small dpl-why">' + esc(pl.why) + '</div>'; }
+    var c = { apply: 0, replace: 0, same: 0, keep: 0, skip: 0 }; pl.items.forEach(function (z) { c[z.act]++; });
+    h += '<div class="small dpl-hint dpl-gvsum">&#x1F3B8; ' + esc(pl.rg.name) + 'のバンド伴奏 ' + pl.items.length + ' クリップ: 入れる ' + c.apply + (c.replace ? '・置きかえる ' + c.replace : '') + (c.same ? '・同じノリ（そのまま）' + c.same : '') + (c.keep ? '・ちがうノリ（残す）' + c.keep : '') + (c.skip ? '・入れない ' + c.skip : '') + '。ノリの量・型は上の設定・型の 1 小節目はクリップの頭（それぞれ）・全部を ↶ 1 回で戻せます</div>';
+    var why = pl.items.filter(function (z) { return z.act === "keep" || z.act === "skip"; });
+    if (why.length) { h += '<ul class="small dpl-hint">' + why.slice(0, 6).map(function (z) { return '<li>' + esc(z.name) + '：' + esc(z.why) + '</li>'; }).join("") + (why.length > 6 ? '<li>ほか ' + (why.length - 6) + '</li>' : '') + '</ul>'; }
+    h += '<div class="dpl-btns">';
+    for (i = 0; i < 2; i++) { var w = i ? "bn" : "bo", on = ui.hear && ui.hear.cid === "bulk" && ui.hear.id === w && host.hearing(ui.hear.tok); h += '<button class="modal-btn daw-small" data-pl="gvh:' + w + '"' + dis + '>' + (on ? '&#x23F9;&#xFE0F;' : '&#x25B6;&#xFE0F;') + (i ? ' ノリのあと' : ' 元のまま') + '</button>'; }
+    h += '<button class="modal-btn dpl-genb" data-pl="gvbulk"' + (pl.n ? dis : ' disabled') + '>&#x1F30A; ' + pl.n + ' クリップに入れる</button></div>';
+    return h;
+  }
   function gvHtml(host) {
     var p = host.project(), M = DM(), dis = ui.rec || ui.crec ? ' disabled' : '', srcs = gvSrcs(host), h, i;
     if (!srcs.some(function (x) { return x.id === ui.gvSrc; })) { ui.gvSrc = ui.last && srcs.some(function (x) { return x.id === "c:" + ui.last.cid; }) ? "c:" + ui.last.cid : (srcs.length ? srcs[0].id : ""); }
@@ -1155,11 +1233,17 @@
     if (sc) { var fs = M.findClip(p, sc), nb = fs ? Math.max(1, M.tickToBar(p, fs.clip.start + fs.clip.len - 1).bar - M.tickToBar(p, fs.clip.start).bar + 1) : 1; if (ui.gvBar > nb) { ui.gvBar = 1; } h += '<div class="dpl-row small"><select class="dpl-gvbar" aria-label="何小節目から"' + dis + '>'; for (i = 1; i <= nb; i++) { h += '<option value="' + i + '"' + (i === ui.gvBar ? ' selected' : '') + '>' + i + '</option>'; } h += '</select> 小節目から ' + [1, 2, 4].map(function (n) { return '<button class="modal-btn daw-small' + (ui.gvBars === n ? ' daw-on' : '') + '" data-pl="gvbars:' + n + '"' + dis + '>' + n + ' 小節</button>'; }).join("") + '</div>'; }
     h += '<div class="dpl-row small">格子 ' + [["16", "16 分"], ["8", "8 分"]].map(function (g) { return '<button class="modal-btn daw-small' + (ui.gvGrid === g[0] ? ' daw-on' : '') + '" data-pl="gvg:' + g[0] + '"' + dis + '>' + g[1] + '</button>'; }).join("") + '</div>';
     if (!tgs.length) { return h + '<div class="dpl-row small dpl-why">ノリを入れる ベース・ドラム・ピアノの MIDI のクリップがありません（🎸 バンド伴奏などで作れます）</div></details>'; }
+    var secs9 = M.sectionsOf(p); // §347 A61: 入れる先
+    h += '<div class="dpl-row small">入れる先 ' + [["clip", "えらんだクリップ"], ["sec", "セクションの伴奏全部"], ["all", "曲の伴奏全部"]].map(function (z) { return z[0] === "sec" && !secs9.length ? '' : '<button class="modal-btn daw-small' + (ui.gvScope === z[0] ? ' daw-on' : '') + '" data-pl="gvsc:' + z[0] + '"' + dis + '>' + z[1] + '</button>'; }).join("") + '</div>';
+    if (ui.gvScope === "sec") {
+      if (!secs9.some(function (z) { return z.id === ui.gvSec; })) { var cf9 = M.findClip(p, ui.gvCid); ui.gvSec = (secs9.filter(function (z) { return cf9 && cf9.clip.start >= z.tick && cf9.clip.start < z.tick + z.len; })[0] || secs9[0] || { id: "" }).id; }
+      h += '<div class="dpl-row small">セクション <select class="dpl-gvsec" aria-label="ノリを入れるセクション"' + dis + '>' + secs9.map(function (z) { return '<option value="' + esc(z.id) + '"' + (z.id === ui.gvSec ? ' selected' : '') + '>' + esc(z.name) + '（' + M.tickToBar(p, z.tick).bar + '〜' + M.tickToBar(p, z.tick + z.len - 1).bar + ' 小節）</option>'; }).join("") + '</select></div>';
+    }
+    if (ui.gvScope !== "clip") { return h + gvBulkHtml(host, dis) + '</details>'; }
     h += '<div class="dpl-row small">先 <select class="dpl-gvcid" aria-label="ノリを入れるクリップ"' + dis + '>';
     for (i = 0; i < tgs.length; i++) { h += '<option value="' + esc(tgs[i].c.id) + '"' + (tgs[i].c.id === ui.gvCid ? ' selected' : '') + '>' + esc((tgs[i].kind === "drum" ? "🥁 " : tgs[i].kind === "bass" ? "🔊 " : "🎹 ") + tgs[i].name) + '</option>'; }
     h += '</select></div>';
-    h += '<div class="dpl-row small">強さ ' + QZ_AMTS.map(function (a0) { return '<button class="modal-btn daw-small' + (ui.gvAmt === a0 ? ' daw-on' : '') + '" data-pl="gva:' + a0 + '"' + dis + '>' + a0 + '%</button>'; }).join("") + '</div>';
-    h += '<div class="dpl-row small"><button class="modal-btn daw-small' + (ui.gvT ? ' daw-on' : '') + '" data-pl="gvt" aria-pressed="' + ui.gvT + '"' + dis + '>&#x23F1;&#xFE0F; タイミング ' + (ui.gvT ? 'ON' : 'OFF') + '</button><button class="modal-btn daw-small' + (ui.gvA ? ' daw-on' : '') + '" data-pl="gvac" aria-pressed="' + ui.gvA + '"' + dis + '>&#x1F4A5; アクセント ' + (ui.gvA ? 'ON' : 'OFF') + '</button></div>';
+    h += gvAmtHtml(dis);
     var pl = gvPlan(host), tf = M.findClip(p, ui.gvCid), cur = tf ? qzOf(tf.clip) : null;
     if (pl.ok) { h += '<div class="small dpl-hint">' + esc(pl.kindName) + '。動くかたまり ' + pl.moved + ' / ' + pl.groups + '・いちばん大きい移動 ' + pl.maxMs + 'ms・強さを変える音 ' + (pl.velN || 0) + (pl.gvSkip ? '・拍子が型とちがう所の ' + pl.gvSkip + ' かたまりは動かさない' : '') + (pl.skipped ? '・同じ高さの音と同じ位置になる ' + pl.skipped + ' 個は動かさない' : '') + '</div>' + (cur && !cur.gv ? '<div class="small dpl-hint">&#x1F3AF; いまの補正は外して、元の位置からノリを入れます（二重にしません）</div>' : '') + (pl.xgen === "gen" || pl.xgen === "groove" ? '<div class="small dpl-hint">&#x1F3B8; 作ったままの伴奏です。ノリを入れても、コードを変えると作りなおして同じノリを入れなおします（ノリは重ねません。音符を手で直すと、手直しを優先して変えません）</div>' : (pl.xgen === "edited" ? '<div class="small dpl-hint">&#x26A0;&#xFE0F; 手で直した伴奏です。ノリは入れられますが、コードを変えてもついてきません（手直しを優先）</div>' : '')); }
     else { h += '<div class="dpl-row small dpl-why">' + esc(pl.why) + '</div>'; }
@@ -2333,6 +2417,10 @@
     if ((m = /^gva:(25|50|75|100)$/.exec(v)) && !ui.rec) { ui.gvAmt = Number(m[1]); ui.gvOpen = true; stopHear(host); host.render(); return true; }
     if (v === "gvt" && !ui.rec) { ui.gvT = !ui.gvT; ui.gvOpen = true; host.render(); return true; }
     if (v === "gvac" && !ui.rec) { ui.gvA = !ui.gvA; ui.gvOpen = true; host.render(); return true; }
+    if ((m = /^gvsc:(clip|sec|all)$/.exec(v)) && !ui.rec) { ui.gvScope = m[1]; ui.gvOpen = true; stopHear(host); host.render(); return true; } // §347 A61
+    if (v === "gvrep" && !ui.rec) { ui.gvRep = !ui.gvRep; ui.gvOpen = true; stopHear(host); host.render(); return true; }
+    if ((m = /^gvh:(bo|bn)$/.exec(v)) && !ui.rec) { var gbh = gvBulkHear(host, m[1]); ui.gvOpen = true; ui.msg = gbh.ok ? "" : "&#x26A0;&#xFE0F; " + esc(gbh.why); host.render(); return true; }
+    if (v === "gvbulk" && !ui.rec) { stopHear(host); var gb = gvBulkApply(host); ui.gvOpen = true; ui.msg = gb.ok ? "&#x1F30A; " + gb.n + " クリップにノリを入れました（↶ 1 回で全部もどせます）" : "&#x26A0;&#xFE0F; " + esc(gb.why); host.render(); return true; }
     if ((m = /^gvh:(go|gn)$/.exec(v)) && !ui.rec) { var gh = gvHear(host, m[1]); ui.gvOpen = true; ui.msg = gh.ok ? "" : "&#x26A0;&#xFE0F; " + esc(gh.why); host.render(); return true; }
     if (v === "gvapply" && !ui.rec) { stopHear(host); var ga = gvApply(host); ui.gvOpen = true; ui.msg = ga.ok ? "&#x1F30A; ノリを入れました（動かしたかたまり " + ga.moved + "・強さを変えた音 " + (ga.velN || 0) + (ga.undo && ga.undo.restored ? "・前の補正は外してから" : "") + "・↶ で戻せます）" : "&#x26A0;&#xFE0F; " + esc(ga.why); host.render(); return true; }
     if (v === "gvrm" && !ui.rec && ui.gvCid) { stopHear(host); var gr = qzRemove(host, ui.gvCid, { sel: null }); ui.gvOpen = true; ui.msg = gr.ok ? "ノリ（補正）を外しました（元に戻した音 " + gr.undo.restored + (gr.undo.missing ? "・あとで動かした・消した音 " + gr.undo.missing + " 個はそのまま" : "") + "）。↶ で戻せます" : "&#x26A0;&#xFE0F; " + esc(gr.why); host.render(); return true; }
@@ -2411,6 +2499,8 @@
     if (gvs) { gvs.onchange = function () { ui.gvSrc = gvs.value; ui.gvBar = 1; ui.gvOpen = true; stopHear(host); host.render(); }; }
     if (gvb) { gvb.onchange = function () { ui.gvBar = Math.max(1, Math.round(Number(gvb.value)) || 1); ui.gvOpen = true; stopHear(host); host.render(); }; }
     if (gvc) { gvc.onchange = function () { ui.gvCid = gvc.value; ui.gvOpen = true; stopHear(host); host.render(); }; }
+    var gvq = root.querySelector ? root.querySelector(".dpl-gvsec") : null; // §347 A61
+    if (gvq) { gvq.onchange = function () { ui.gvSec = gvq.value; ui.gvOpen = true; stopHear(host); host.render(); }; }
     var pbs = root.querySelector ? root.querySelector(".dpl-pbar") : null, pns = root.querySelector ? root.querySelector(".dpl-pbars") : null; // §347 A44
     if (pbs) { pbs.onchange = function () { if (!ui.rec) { ui.pbar = Math.max(1, Math.round(Number(pbs.value)) || 1); host.render(); } }; }
     var ckb = root.querySelector ? root.querySelector(".dpl-ckbar") : null, ckn = root.querySelector ? root.querySelector(".dpl-ckbars") : null; // §347 A52
@@ -2513,7 +2603,7 @@
     ui: function () { return ui; }, busy: function () { return ui.rec ? ui.rec.tok : null; }, rec: function () { return ui.rec; },
     setChord: function (nm) { if (!chordOk(nm)) { return false; } ui.chord = nm; ui.auto = false; return true; },
     chordSegs: chordSegs, songSegs: songSegs, strokesIn: strokesIn, genRaw: genRaw, strumMake: strumMake, GEN_RING: GEN_RING, isComp: isComp, myPats: myPats, myPatGet: myPatGet, myPatSave: myPatSave, myPatDel: myPatDel, myPatFits: myPatFits, myPatClean: myPatClean, myPatExtract: myPatExtract, myStrokes: myStrokes, myHits: myHits, MYPAT_KEY: MYPAT_KEY, punchRange: punchRange, punchMerge: punchMerge, crecStart: crecStart, crecTick: crecTick, crecPress: crecPress, crecFinish: crecFinish, crecStop: crecStop, crecResult: crecResult, crecEdits: crecEdits, crecConfirm: crecConfirm, crecHear: crecHear, crecKey: crecKey, compCols: compCols, compBuild: compBuild, compApply: compApply, compHear: compHear, compSel: compSel, takeData: takeData, noteGroups: noteGroups, prerollOf: prerollOf, postrollOf: postrollOf, punchShadow: punchShadow, PREROLLS: PREROLLS, finishPunch: finishPunch, MODES: MODES, qzCompute: qzCompute, qzUndoCompute: qzUndoCompute, qzWrite: qzWrite, qzKind: qzKind, qzWhy: qzWhy, qzPlan: qzPlan, qzApply: qzApply, qzRemove: qzRemove, qzHear: qzHear, qzOf: qzOf, qzStep: qzStep, QZ_GRIDS: QZ_GRIDS, QZ_AMTS: QZ_AMTS, QZ_KIND: QZ_KIND, genPlan: genPlan, genPlace: genPlace, PATS: PATS, patsFor: patsFor, patOf: patOf, arpStrings: arpStrings, strokeHits: strokeHits,
-    gvMake: gvMake, gvFromClip: gvFromClip, gvFromPat: gvFromPat, gvSlot: gvSlot, gvSwingOf: gvSwingOf, gvSrcs: gvSrcs, gvTargets: gvTargets, gvPlan: gvPlan, gvApply: gvApply, gvHear: gvHear, gvTemplate: gvTemplate,
+    gvMake: gvMake, gvFromClip: gvFromClip, gvFromPat: gvFromPat, gvSlot: gvSlot, gvSwingOf: gvSwingOf, gvBulkPlan: gvBulkPlan, gvBulkApply: gvBulkApply, gvBulkHear: gvBulkHear, gvWrite: gvWrite, gvSrcs: gvSrcs, gvTargets: gvTargets, gvPlan: gvPlan, gvApply: gvApply, gvHear: gvHear, gvTemplate: gvTemplate,
     nextHtml: nextHtml,
     retPush: retPush, retPhrase: retPhrase, retPlan: retPlan, retKeep: retKeep, retBreak: retBreak, retCount: retCount, retPlay: retPlay, retReset: retReset, RET_SEC: RET_SEC, RET_EV: RET_EV, RET_BARS: RET_BARS, RET_GAP: RET_GAP,
     buildKeys: buildKeys, buildFor: buildFor, keyOn: keyOn, keyOff: keyOff, drumHit: drumHit, chordOn: chordOn, chordOff: chordOff, susSet: susSet, pianoVoice: pianoVoice, bassTone: bassTone, chordIv: chordIv, drumPads: drumPads, QGRID: QGRID,
