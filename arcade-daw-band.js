@@ -240,6 +240,22 @@
     if (a > s0) { c.len = a - s0; c.notes = M.cleanNotes(L); mark(c, L, LS); if (gx && c.notes.length) { X().grooveClip(p, t, c, gx); } } else { M.deleteClip(p, c.id); }
   }
   // §347 A58: クリップのノリの層（🎸 のストローク ＝ band.gvx・伴奏 ＝ xgen.gvx）
+  // §347 A59: ブロック [blk.a, blk.b) の中のノリの区間 → [{ a, b, gx（基準の小節つきの写し・ノリなしは null）, cids }]（元のクリップがかからない所もノリなし）
+  function gkey(g) { if (!g) { return ""; } var o = copy(g); delete o.gh; return JSON.stringify(o); }
+  function grooveSegs(p, ov, blk) {
+    var M = DM(), out = [], cur = blk.a;
+    function push(a, b, g, cid) { if (b <= a) { return; } var l = out[out.length - 1]; if (l && l.b === a && gkey(l.gx) === gkey(g)) { l.b = b; if (cid) { l.cids.push(cid); } } else { out.push({ a: a, b: b, gx: g, cids: cid ? [cid] : [] }); } }
+    ov.slice().sort(function (x, y) { return x.start - y.start; }).forEach(function (c) {
+      var s0 = Math.max(c.start, blk.a), e0 = Math.min(c.start + c.len, blk.b), g = clipState(c) === "groove" && gvxOf(c) ? copy(gvxOf(c)) : null;
+      if (g && typeof g.an !== "number") { g.an = M.tickToBar(p, c.start).bar - 1; } // 前の版のノリの層 ＝ 元のクリップの頭
+      if (s0 > cur) { push(cur, s0, null, ""); }
+      push(Math.max(s0, cur), e0, g, c.id); cur = Math.max(cur, e0);
+    });
+    if (cur < blk.b) { push(cur, blk.b, null, ""); }
+    return out;
+  }
+  // §347 A59: クリップを tick の所で 1 か所分ける（A42 の cutOut と同じ切り方・ノリつきはノリを外して分けて、どちらにも入れなおす）
+  function splitClip(p, t, c, x) { if (!c || !(x > c.start && x < c.start + c.len)) { return false; } cutOut(p, t, c, x, x); return true; }
   function gvxOf(c) { var x = c && c.ext; return x ? (x.band && x.band.kind === "strum" ? x.band.gvx : (x.xgen && x.xgen.gvx)) || null : null; }
   // 1 つのブロック × 1 つの楽器
   function doPart(p, cfg, blk, P, opt, rep) {
@@ -249,10 +265,17 @@
       var st = clipState(ov[i]);
       if (st === "none") { it.act = "skip"; it.why = "このトラックの同じ所に、バンドで作ったものでないクリップがあります（変えません）"; rep.items.push(it); return; }
       if (st === "edited" && !opt.force) { it.act = "keep"; it.why = "手で直したクリップがあります（残します）"; rep.items.push(it); return; }
-      if (st === "groove" && !gx) { gx = copy(gvxOf(ov[i])); if (typeof gx.an !== "number") { gx.an = M.tickToBar(p, ov[i].start).bar - 1; } } // §347 A58: ノリつき ＝ 作りなおして、同じノリ（同じ基準の小節）を 1 回だけ入れなおす
+    }
+    // §347 A58・A59: ブロックの中のノリの区間（元のクリップごと・同じノリのとなりはまとめる）。区間が 1 つ ＝ そのノリを 1 回（A58）・2 つ以上 ＝ 境目でクリップを分けて、それぞれに元のノリを 1 回
+    var segs = grooveSegs(p, ov, blk), multi = segs.length > 1 && segs.some(function (z) { return !!z.gx; }), nG = segs.filter(function (z) { return !!z.gx; }).length;
+    if (!multi && segs.length === 1) { gx = segs[0].gx; }
+    if (multi && e.on) { // 安全に決められないときは元のまま（確定の前に曲は変えない）
+      if (segs.some(function (z, k) { return k > 0 && M.barToTick(p, M.tickToBar(p, z.a).bar - 1) !== z.a; })) { it.act = "keep"; it.why = "🌊 ちがうノリの境目が小節の途中にあるので、どのノリをどこに入れるか決められません（元のまま）"; rep.items.push(it); return; }
+      var need = t.clips.length + segs.length; ov.forEach(function (c) { var inA = c.start >= blk.a, inB = c.start + c.len <= blk.b; need += inA && inB ? -1 : (!inA && !inB ? 1 : 0); });
+      if (need > M.MAX_CLIPS_PER_TRACK) { it.act = "keep"; it.why = "このトラックのクリップが多くて（" + M.MAX_CLIPS_PER_TRACK + " 個まで）、🌊 ノリの境目でクリップを分けられません（元のまま）"; rep.items.push(it); return; }
     }
     if (!e.on) {
-      if (ov.length) { ov.forEach(function (c) { cutOut(p, t, c, blk.a, blk.b); }); it.act = "del"; it.why = (e.sec ? "このセクションはなし" : "OFF") + (gx ? "（🌊 ノリも消えます）" : ""); rep.items.push(it); return; }
+      if (ov.length) { ov.forEach(function (c) { cutOut(p, t, c, blk.a, blk.b); }); it.act = "del"; it.why = (e.sec ? "このセクションはなし" : "OFF") + (nG ? "（🌊 ノリも消えます）" : ""); rep.items.push(it); return; }
       it.act = "off"; rep.items.push(it); return;
     }
     var rs = resolvePat(P, e.pat, blk.meter);
@@ -272,9 +295,17 @@
       if (rs.my) { g.perf.gen.my = copy(rs.my); } // §347 A43: 自分のパターンの中身を写す（ほかの端末でも作りなおせる）
       putStrum(c, g.notes, g.perf, band);
     }
-    if (gx) { var gr = X().grooveClip(p, t, c, gx); it.gv = gr.ok; it.why = gr.ok ? "🌊 ノリを入れなおしました" : "🌊 ノリを入れなおせませんでした（" + gr.why + "）"; }
+    var nAll = c.notes.length;
+    if (multi) {
+      var pcs = [], k, nOk = 0, nNg = 0;
+      for (k = segs.length - 1; k > 0; k--) { cutOut(p, t, c, segs[k].a, segs[k].a); pcs.unshift({ c: t.clips.filter(function (z) { return z.start === segs[k].a; })[0], g: segs[k].gx }); } // 右の境目から分ける（c は左に残る）
+      pcs.unshift({ c: c, g: segs[0].gx });
+      pcs.forEach(function (pc) { if (pc.c && pc.g && pc.c.notes.length) { if (X().grooveClip(p, t, pc.c, pc.g).ok) { nOk++; } else { nNg++; } } });
+      it.gv = nNg === 0; it.pieces = pcs.length;
+      it.why = "🌊 ちがうノリ " + nG + " つを、それぞれの小節に入れなおしました（" + segs.slice(1).map(function (z) { return M.tickToBar(p, z.a).bar; }).join("・") + " 小節目でクリップを分けたまま）" + (nNg ? "・" + nNg + " か所は入れなおせませんでした" : "");
+    } else if (gx) { var gr = X().grooveClip(p, t, c, gx); it.gv = gr.ok; it.why = gr.ok ? "🌊 ノリを入れなおしました" : "🌊 ノリを入れなおせませんでした（" + gr.why + "）"; }
     t.clips.sort(function (x, y) { return x.start - y.start; });
-    it.act = ov.length ? "regen" : "new"; it.n = c.notes.length; it.pat = rs.pat; it.patName = rs.name; it.sub = rs.sub; it.cid = c.id; it.tid = t.id;
+    it.act = ov.length ? "regen" : "new"; it.n = nAll; it.pat = rs.pat; it.patName = rs.name; it.sub = rs.sub; it.cid = c.id; it.tid = t.id;
     if (g.skip && g.skip.length) { it.why = (it.why ? it.why + "・" : "") + "押さえ方の無いコード: " + g.skip.slice(0, 3).join("・"); }
     rep.items.push(it); rep.notes += it.n;
   }
@@ -561,7 +592,7 @@
   window.UGBand = {
     VERSION: 1, PARTS: PARTS, DEF: DEF, REC: REC, KEYS_OK: KEYS_OK,
     defCfg: defCfg, cleanCfg: cleanCfg, eff: eff, rangeOf: rangeOf, blocksOf: blocksOf, resolvePat: resolvePat, chordAt: chordAt,
-    isBand: isBand, isStrum: isStrum, clipState: clipState, STATE_LBL: STATE_LBL, bandTrack: bandTrack, cutOut: cutOut, putStrum: putStrum,
+    isBand: isBand, isStrum: isStrum, splitClip: splitClip, clipState: clipState, STATE_LBL: STATE_LBL, bandTrack: bandTrack, cutOut: cutOut, putStrum: putStrum,
     run: run, plan: plan, apply: apply, regenStrum: regenStrum, recApply: recApply,
     openSec: openSec, secStrum: secStrum, tplTracks: tplTracks,
     liveClips: liveClips, lastLive: lastLive, flowSteps: flowSteps, flowHtml: flowHtml,
