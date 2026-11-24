@@ -95,7 +95,7 @@ module.exports = async function () {
   ok(qp.ok && !T.clip("piano").ext.xgen.gvx && T.X.clipState(T.clip("piano")) === "edited", "🎯 triplet 100% on the grooved piano: groove replaced by the quantize, groove layer dropped, 'edited'", [qp.why, T.X.clipState(T.clip("piano"))]);
   // 🥁 グルーヴの量（A9）はノリつきのクリップを変えない（ノリを捨てない）
   T.groove("bass", 50); var gp = T.X.groovePlan(T.D.project(), { amt: 75 }), gi = gp.items.filter(function (z) { return z.clip.id === T.clip("bass").id; })[0];
-  ok(gi && gi.act === "keep" && /ノリ/.test(gi.why), "🥁 swing amount: a 'groove' clip is kept with a reason (the groove is not thrown away)", gi && [gi.act, gi.why]);
+  ok(gi && gi.act === "regen" && gi.rg && gi.rg.gvx && T.X.clipState(T.clip("bass")) === "groove", "🥁 swing amount: A56 kept the 'groove' clip; since A60 it is regenerated with the new swing and the same groove once (plan only — the song is unchanged)", gi && [gi.act, gi.why]);
 
   // 🎸 もう一度（同じ設定）→ A56 では理由つきで残した。§347 A58 から作りなおして同じノリを 1 回だけ入れなおす（同じ音符になる）
   var bj = J(T.clip("bass").notes), rb = T.B.apply(T.D.project(), (function () { var c0 = T.B.defCfg(); c0.parts.gtr.on = false; return c0; })(), { kind: "all" }, {});

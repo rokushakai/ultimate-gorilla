@@ -131,7 +131,7 @@ module.exports = async function () {
   ok(s50.filter(function (z) { return z.a % SW.PPQ === SW.E + Math.round((60 + swT) / 2); }).length === offs0, "groove 50% over the swing: offbeats halfway between the swing and the groove (" + Math.round((60 + swT) / 2) + ")", s50.map(function (z) { return z.a % SW.PPQ; }).slice(0, 8));
   SW.chord({ "1": "ii" }); ok(J(SW.clip("uke").notes) === answer(CH2, 50, ["uke"], 75).uke, "swing + groove: Am→Dm = the answer song (same swing, groove once)");
   var gpw = SW.X.groovePlan(SW.D.project(), { amt: 40 }), gpi = gpw.items.filter(function (z) { return z.clip.id === SW.clip("uke").id; })[0];
-  ok(gpi && gpi.act === "keep" && /ノリ/.test(gpi.why), "🥁 swing change: the 'groove' ukulele is kept with a reason (no double timing)", gpi && [gpi.act, gpi.why]);
+  ok(gpi && gpi.act === "regen" && gpi.band && gpi.band.gvx && gpi.band.gv === 40, "🥁 swing change: A57 kept the 'groove' ukulele; since A60 it is regenerated with swing 40 and the same groove once (no double timing — see test-swinggroove)", gpi && [gpi.act, gpi.why]);
   var rmw = SW.Y.qzRemove(SW.host, SW.clip("uke").id, { sel: null });
   ok(rmw.ok && J(SW.clip("uke").notes) === answer(CH2, 0, ["uke"], 75).uke && SW.B.clipState(SW.clip("uke")) === "gen", "remove over the swing: back to the swung generated strokes (the A49 swing stays), 'gen'");
   void sw0;

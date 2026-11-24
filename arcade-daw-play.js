@@ -1102,7 +1102,7 @@
     return gvFromClip(p, f.clip, { bar: ui.gvBar, bars: ui.gvBars, grid: ui.gvGrid, name: "🌊 " + f.track.name });
   }
   // §347 A57: そのクリップの A49 のスイング（🎸 のストローク ＝ band.gv・伴奏 ＝ xgen.gv・4 分の拍子だけ）→ 8 分の裏の tick
-  function gvSwingOf(p, c) { var M = DM(), X0 = window.UGXmas, B0 = window.UGBand, a = 0; if (!c || !c.ext || !X0 || !X0.swingTicks || M.meterAt(p, c.start).den !== 4) { return 0; } if (B0 && B0.isStrum(c)) { a = Number(c.ext.band.gv) || 0; } else if (c.ext.xgen && c.ext.xgen.pat) { a = Number(c.ext.xgen.gv) || 0; } return a > 0 ? X0.swingTicks(a) : 0; }
+  function gvSwingOf(p, c) { var M = DM(), X0 = window.UGXmas, B0 = window.UGBand, a = 0; if (!c || !c.ext || !X0 || !X0.swingTicks || M.meterAt(p, c.start).den !== 4) { return 0; } if (B0 && B0.isStrum(c)) { a = Number(c.ext.band.gv) || 0; } else if (c.ext.xgen && c.ext.xgen.pat) { a = Number(c.ext.xgen.gv) || 0; var P0 = (X0.PATS || []).filter(function (q) { return q.id === c.ext.xgen.pat; })[0]; if (P0 && P0.drum) { return a >= 60 ? 240 : 0; } } return a > 0 ? X0.swingTicks(a) : 0; } // §347 A60: ドラムのスイングは 3:1（量 60 以上で 8 分の裏を ＋240・A9 の applyGroove と同じ）
   function gvOpts(gv, p, c) { return { grid: gv.grid, amt: ui.gvAmt, sel: null, any: true, gv: gv, gvT: ui.gvT, gvA: ui.gvA, sw: p && c ? gvSwingOf(p, c) : 0 }; }
   function gvPlan(host) {
     var tp = gvTemplate(host);

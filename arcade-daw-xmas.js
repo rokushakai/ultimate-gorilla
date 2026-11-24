@@ -1559,12 +1559,13 @@
   var STATE_LBL = { gen: "作ったまま", groove: "ノリつき（作ったまま）", edited: "手で直した", unknown: "確かめられない（前の版）" };
   // §347 A56: 作ったままの音符（base）に、クリップのノリの層（gvx）を 1 回だけ入れる → { ok, notes, rec（A48 の記録） }。前の音符からは計算しない ＝ 二重にならない
   //   §347 A57: perf ＝ 🎸 のストロークの演奏の情報（弦の番号 ＝ ストロークごとに動かす・弦の時間差はそのまま）→ ノリのあとの perf（弦の番号・指紋・記録 qz）も返す。A49 のスイングはクリップから（gvSwingOf ＝ 🌊 で入れたときと同じ）
-  function grooveOn(p, t, c, base, gx, perf) {
+  //   §347 A60: swAmt ＝ 新しいスイングの量（作りなおす音符が、クリップに書いてある量とちがう量で作ったとき）
+  function grooveOn(p, t, c, base, gx, perf, swAmt) {
     var PLAY = window.UGDawPlay, M = DM(), J = JSON.stringify;
     if (!PLAY || !PLAY.qzCompute || !gx || !gx.gv) { return { ok: false, why: "ノリを入れられませんでした" }; }
     var bn = M.cleanNotes(JSON.parse(J(base))), tmp = { id: c.id, type: "midi", start: c.start, len: c.len, offset: 0, loop: false, notes: bn, ext: {} };
     if (perf) { if (J(bn) !== J(base)) { return { ok: false, why: "弦の情報と音符の順がそろいません" }; } tmp.ext.perf = JSON.parse(J(perf)); delete tmp.ext.perf.qz; tmp.ext.perf.sig = PLAY.sigOf(bn); }
-    if (c.ext && c.ext.band) { tmp.ext.band = JSON.parse(J(c.ext.band)); } if (c.ext && c.ext.xgen) { tmp.ext.xgen = JSON.parse(J(c.ext.xgen)); } // §347 A58: 🎸 のピアノ・ベース・ドラムは band と xgen の両方（スイング xgen.gv を写す ＝ 🌊 で入れたときと同じ格子）
+    if (c.ext && c.ext.band) { tmp.ext.band = JSON.parse(J(c.ext.band)); } if (c.ext && c.ext.xgen) { tmp.ext.xgen = JSON.parse(J(c.ext.xgen)); if (swAmt !== undefined && swAmt !== null) { tmp.ext.xgen.gv = Number(swAmt) || 0; } } // §347 A58: 🎸 のピアノ・ベース・ドラムは band と xgen の両方（スイング xgen.gv を写す ＝ 🌊 で入れたときと同じ格子）
     var r = PLAY.qzCompute(p, t, tmp, { grid: gx.grid, amt: gx.amt, sel: null, any: true, gv: gx.gv, gvT: !!gx.t, gvA: !!gx.a, sw: PLAY.gvSwingOf ? PLAY.gvSwingOf(p, tmp) : 0, an: typeof gx.an === "number" ? gx.an : undefined }); // §347 A58: an ＝ 型の位相の基準（曲の小節）
     if (!r.ok) { return r; }
     var raw = r.items.map(function (it) { return it.n; }), out = { ok: true, notes: M.cleanNotes(JSON.parse(J(raw))), rec: r.rec };
@@ -1784,7 +1785,7 @@
     if (!r.ok) { return r; }
     if (r.notes.length > 4000) { return { ok: false, why: "音符が 4000 をこえます" }; }
     if (x.gvx && clipState(c) === "groove") { // §347 A56: ノリつき ＝ 作りなおした音符に、同じノリを 1 回だけ入れなおす
-      var gq = grooveOn(p, t, c, r.notes, x.gvx);
+      var gq = grooveOn(p, t, c, r.notes, x.gvx, null, gvOver); // §347 A60: スイングを変えたときは新しい量のスイングの前の位置で
       if (!gq.ok) { return gq; }
       return { ok: true, notes: gq.notes, base: r.notes, qz: gq.rec, gvx: x.gvx, r: r, spot: sp };
     }
@@ -1981,18 +1982,18 @@
           if (BAND() && BAND().isStrum(c)) { // §347 A49: バンドのギター・ウクレレ（ストロークごと後ろへ ＝ 弦の時間差はそのまま）
             var stb = BAND().clipState(c), mb = M.meterAt(p, c.start);
             if (mb.den !== 4) { items.push({ track: t, clip: c, act: "none", why: mb.num + "/" + mb.den + " はもともと 3 つずつのノリなので変えない" }); continue; }
-            if (stb !== "gen") { items.push({ track: t, clip: c, act: "keep", why: BAND().STATE_LBL[stb], state: stb }); continue; }
+            if (stb !== "gen" && stb !== "groove") { items.push({ track: t, clip: c, act: "keep", why: BAND().STATE_LBL[stb], state: stb }); continue; } // §347 A60: ノリつきも（regenStrum が新しいスイングの音符にノリを入れなおす）
             var rbg = BAND().regenStrum(p, t, c, songChords(p), amt);
             if (!rbg.ok) { items.push({ track: t, clip: c, act: "none", why: rbg.why }); continue; }
-            items.push({ track: t, clip: c, act: "regen", notes: rbg.notes, perf: rbg.perf, band: rbg.band, state: "gen" }); continue;
+            items.push({ track: t, clip: c, act: "regen", notes: rbg.notes, perf: rbg.perf, band: rbg.band, state: stb }); continue;
           }
           if (!c.ext || !c.ext.xgen || !c.ext.xgen.pat) { if (c.notes && c.notes.length) { items.push({ track: t, clip: c, act: "none", why: "伴奏で作ったものでない（自分のメロディ・手で書いた）" }); } continue; }
           var st0 = clipState(c), m0 = M.meterAt(p, c.start);
           if (m0.den !== 4) { items.push({ track: t, clip: c, act: "none", why: m0.num + "/" + m0.den + " はもともと 3 つずつのノリなので変えない" }); continue; }
-          if (st0 !== "gen") { items.push({ track: t, clip: c, act: "keep", why: STATE_LBL[st0], state: st0 }); continue; }
+          if (st0 !== "gen" && st0 !== "groove") { items.push({ track: t, clip: c, act: "keep", why: STATE_LBL[st0], state: st0 }); continue; } // §347 A60: ノリつきも（regenClip が新しいスイングの音符にノリを入れなおす）
           var rg = regenClip(p, t, c, null, amt);
-          if (!rg.ok) { items.push({ track: t, clip: c, act: "none", why: rg.why }); continue; }
-          items.push({ track: t, clip: c, act: "regen", notes: rg.notes, state: st0, drum: M.isDrum(t) });
+          if (!rg.ok) { items.push({ track: t, clip: c, act: "none", why: (st0 === "groove" ? "🌊 ノリを入れなおせないので変えない（" : "") + rg.why + (st0 === "groove" ? "）" : "") }); continue; }
+          items.push({ track: t, clip: c, act: "regen", notes: rg.notes, rg: rg, state: st0, drum: M.isDrum(t) });
         }
       }
       if (amt > 0 && amt < 60 && items.some(function (z) { return z.drum && z.act === "regen"; })) { warn.push("ドラムは 16 分の格子の上のまま（軽いスイングではまっすぐ・60 以上で 3:1）"); }
@@ -2006,7 +2007,7 @@
     if (pl.grooveChange) {
       if (!p.ext || typeof p.ext !== "object") { p.ext = {}; }
       if (pl.amt > 0) { p.ext.xmGroove = pl.amt; } else { delete p.ext.xmGroove; }
-      for (i = 0; i < pl.items.length; i++) { var it = pl.items[i]; if (it.act !== "regen") { continue; } if (it.perf && BAND()) { BAND().putStrum(it.clip, it.notes, it.perf, it.band); n++; continue; } var e0 = endOf(it.clip); it.clip.notes = M.cleanNotes(JSON.parse(JSON.stringify(it.notes))); stampClip(it.clip, { gv: pl.amt, end: e0 ? 1 : 0 }); n++; }
+      for (i = 0; i < pl.items.length; i++) { var it = pl.items[i]; if (it.act !== "regen") { continue; } if (it.perf && BAND()) { BAND().putStrum(it.clip, it.notes, it.perf, it.band); n++; continue; } var e0 = endOf(it.clip); putGen(it.clip, it.rg || { notes: it.notes }, { gv: pl.amt, end: e0 ? 1 : 0 }); n++; } // §347 A60: ノリつきはノリの層・記録・指紋も
     }
     return { ok: true, n: n };
   }
