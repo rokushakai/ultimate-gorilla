@@ -142,11 +142,13 @@
     var G = cfg.parts.gtr, U = cfg.parts.uke, Pn = cfg.parts.piano;
     if (G.on && U.on) { var sub = lead === "uke" ? G : U; sub.dens = 0; roles[lead === "uke" ? "gtr" : "uke"] = "拍の頭だけ（" + (lead === "uke" ? "ウクレレ" : "ギター") + "と重ねない）"; }
     var strumBusy = (G.on && G.dens >= 1 && strumKind(G.pat) === "s") || (U.on && U.dens >= 1 && strumKind(U.pat) === "s" && !G.on);
-    if (Pn.on && lead !== "piano" && strumBusy) { Pn.pat = LONG_OF[k0]; Pn.dens = 0; roles.piano = "長い和音（" + (G.on ? "ギター" : "ウクレレ") + "が刻む）"; }
+    var longRole = false;
+    if (Pn.on && lead !== "piano" && strumBusy) { Pn.pat = LONG_OF[k0]; Pn.dens = 0; longRole = true; roles.piano = "長い和音（" + (G.on ? "ギター" : "ウクレレ") + "が刻む）"; }
     else if (Pn.on && lead === "piano") { if (G.on) { G.dens = 0; roles.gtr = "拍の頭だけ（ピアノが主役）"; } if (U.on) { U.dens = 0; roles.uke = "拍の頭だけ（ピアノが主役）"; } }
     // 楽器ごとの規則の記録（クリップの xgen.ar／band.ar に入る）
     cfg.ar = {};
     on.forEach(function (id) { cfg.ar[id] = { st: S.id, cx: s.cx }; });
+    if (longRole && cfg.ar.piano) { cfg.ar.piano.lg = 1; } // v3.14: 長い和音の役割（6/8・12/8 のパターンは付点 4 分ごとに鳴るので、post でまとめる）
     // §349 A66: 楽器どうしの規則
     var col = S.col[s.cx] || 0;
     if (cfg.ar.bass && has(on, "drums")) { cfg.ar.bass.kb = 1; cfg.ar.bass.gp = S.gap; if (s.cx >= 1) { cfg.ar.bass.ap = S.ap; } roles.bass = (roles.bass && roles.bass !== "伴奏" ? roles.bass + "・" : "") + "キックにそろえる" + (s.cx >= 1 ? "・コードの前に経過音" : ""); }
@@ -271,11 +273,22 @@
     if (!ar || !r || !r.notes) { return r; }
     var M = DM(), bt = M.ticksPerBar(o.meter), L = o.bars * bt, P = X().pat(o.pat);
     if (ar.kb && typeof ar.kb === "object" && !r.drum) { couple(r, o, bt, L); }
+    if (ar.lg && !r.drum && o.dens === 0 && LONG.indexOf(o.pat) >= 0) { holdLong(r, o, bt, L); }
     if (o.m12 && ar.tw) { twelve(r, o, bt, P); }
     if (ar.gap && !r.drum) { gaps(r, o, bt); }
     if (ar.br && !r.drum && !o.end) { cutTail(r.notes, L - Math.round(Number(ar.br)) * unitOf(o.meter)); } // §349 A67: ブレイク
     r.notes.sort(byT);
     return r;
+  }
+  // v3.14（§349 A66 の直し）: 長い和音 ＝ 小節の頭（12/8 は 6/8 × 2 で作るので 2 小節ごと）とコードの変わり目だけ鳴らし、次の発音の手前までのばす
+  function holdLong(r, o, bt, L) {
+    var unit = o.m12 ? bt * 2 : bt, keep = [], i;
+    function cc(t) { var b = Math.round(t / bt); return t % bt === 0 && b > 0 && o.chords && o.chords[b] !== o.chords[b - 1]; }
+    r.notes.forEach(function (n) { if (n[0] % unit === 0 || cc(n[0])) { keep.push(n); } });
+    if (!keep.length) { return; }
+    var ts = keep.map(function (n) { return n[0]; }).filter(function (t, k, a) { return a.indexOf(t) === k; }).sort(function (x, y) { return x - y; });
+    keep.forEach(function (n) { i = ts.indexOf(n[0]); var nx = i + 1 < ts.length ? ts[i + 1] : L; n[1] = Math.max(n[1], nx - n[0] - 40); });
+    r.notes = keep;
   }
   // §349 A66: キックとベース。キックの位置は、同じブロックのドラムと同じ設定で計算する（ドラムのクリップは読まない ＝ コードを変えても同じ）
   //   ベースの発音 ＝ キック ∪ コードの変わり目（キックの無い所は休符）。高さはその時に鳴っているパターンの音（根音・5 度・オンコードのベース）

@@ -12,7 +12,7 @@
 | 公開URL | https://rokushakai.github.io/ultimate-gorilla/ |
 | GitHub リポジトリ | https://github.com/rokushakai/ultimate-gorilla |
 | デバッグURL | https://rokushakai.github.io/ultimate-gorilla/?debug=1 |
-| 現在バージョン | **v3.13** |
+| 現在バージョン | **v3.14**（公開の準備ずみ・**未公開**。GitHub Pages で公開中は v3.13） |
 | ブランチ | main |
 
 ---
@@ -102,6 +102,7 @@
   - **デバッグ20本（§140）**: `btn-debug-v59-*`
   - **BGM_DATA生成音・切替タイミング・save schema・ゲームロジック: 変更なし**
   - **旧v0.52.1「BGMファイル再生基盤」はv0.59で実装済み**
+- **[v3.14 の公開準備ずみ・未公開（push・公開は承認待ち）・ローカルのブランチ `wip/a65-arranger`（main ＝ 公開中の v3.13 a7de4dc のまま）] 🦍 A65〜A67 を v3.14 に**（§350）: `?v=3.14`・HANDOFF の現在バージョン v3.14（**まだ公開していない**。公開中は v3.13）。公開の前の確かめで、6/8・12/8 の長い和音（ピアノが付点 4 分ごとに鳴ってギターと重なる）を直した（`ar.lg`・`holdLong`）。`node tests/run.js` ＝ 3871 件・Golden 36・自動編曲の確かめ 72 件・A66 の追加の確かめ 53 件・Chrome（既存の台本 38 本（RPG とゲームセンター・保存と読み戻し・本物の v3.12 との互換・A35〜A64・制作の流れ）＋ 🪄 の画面 s-arr（7 件 ×2）＋ 公開の確かめ s-ui（?v=3.14・JS/CSS 200・コンソールのエラーなし・15 件 ×2）＋ 保存の互換 s-store（同じブラウザーで v3.13 → v3.14 → v3.13・A41 のバンドの曲と 🪄 の曲・24 件）＝ 390px と PC Studio・43 本で 552 件 合格・失敗 0。s14 は 9 行の仕様に直した写し（9 行・新しい 4 行は最後で OFF・先頭の 5 行は v3.13 と同じ・13 件 ×2））。保存の互換 v3.13 ⇄ v3.14 を確かめた（v3.13 で 🎸 を確定すると 🪄 の設定と規則が消える ＝ §350）。戻し方 ＝ `git revert --no-commit a7de4dc..<v3.14 の commit>`。**iPhone Safari・Cubasis 3・耳は未検証**。タグ `pages-v3.13` と NAS はまだ
 - **[作業中・最小の確かめだけ・未検証・未公開・ローカルのブランチ `wip/a65-arranger`] 🦍 A67 曲全体の展開**（§349）: `UGArr.develop`（盛り上がりの段階 × セクションの型 → A42 の表・境目ごとの A29 のつなぎ `cfg.links`・サビの前のブレイク・アウトロの終わり・ラストサビだけの楽器）。`tests/test-arrdev.js`（29 件）。`node tests/run.js` ＝ 3867 件・Golden 36・Chrome（既存の台本 38 本 ＋ 🪄 の画面 s-arr（7 件 ×2）・公開の確かめ s-ui（15 件 ×2）・保存の互換 s-store（v3.12 → 今 → v3.12・19 件）＝ 43 本で 541 件 合格・1 件 ×2 は意図した変化（s14 の「バンドのタブの楽器の行が 5 つ」→ 9 つ・はみ出しなし））。**iPhone・耳・Cubasis 3 は未検証**。**次の公開の案は v3.14**（承認されたら）
 - **[作業中・最小の確かめだけ・未検証・未公開・ローカルのブランチ `wip/a65-arranger`] 🦍 A66 楽器どうしの連携**（§349）: `UGArr.post`（キックとベース `couple`・12/8 `twelve`・ベル `gaps`）・`colorChords`・`postStrum`。ボイシングは既存の `voice()` のまま（計測で新しい規則の利点が無かった）。`tests/test-arrlink.js`（32 件）。`node tests/run.js` ＝ 3838 件・Golden 36
 - **[作業中・最小の確かめだけ・未検証・未公開・ローカルのブランチ `wip/a65-arranger`（main ＝ v3.13 のまま）] 🦍 A65 自動編曲ディレクター**（§349）: 新しいファイル `arcade-daw-arrange.js`（`UGArr`）・🎸 バンドのタブの「🪄 おまかせ編曲」（スタイル 6・雰囲気・複雑さ・主役・盛り上がり・参加する楽器・案 3 つ）→ A41 の見本・確定。🎸 の楽器を 9 つに（ストリングス・ハープ・ベル・パッド）。規則は `xgen.ar`／`band.ar`。`tests/test-arrdirector.js`（40 件）。`node tests/run.js` ＝ 3806 件・Golden 36

@@ -36,6 +36,15 @@ module.exports = async function () {
   ok(tA < t0, "guitar strums: piano and guitar attack together less often than the A41 default", [t0, tA]);
   ok(S0.density(PG, "piano") < S0.density(PG0, "piano"), "guitar strums: the piano plays fewer attacks (long chords)", [S0.density(PG0, "piano"), S0.density(PG, "piano")]);
   ok(S0.meanPitch(PG.notesOf("piano"), 55) - S0.meanPitch(PG.notesOf("gtr")) >= 5, "piano chords sit above the guitar (register)", [S0.meanPitch(PG.notesOf("piano"), 55), S0.meanPitch(PG.notesOf("gtr"))]);
+  // v3.14 の公開前の確かめで見つけた: 6/8・12/8 の「長い和音」（sixEightPiano の密度 0）は付点 4 分ごとに鳴り、ギターの刻みと毎回重なっていた → 小節の頭（とコードの変わり目）だけ・次までのばす
+  [[6, 8], [12, 8], [3, 4]].forEach(function (m) {
+    var A = make({ meter: m }, { style: "pop", lead: "gtr", dev: false }), bars = 16, pb = S0.density(A, "piano"), tg = S0.together(A, "piano", "gtr");
+    var hole = 0, ns = A.notesOf("piano"), bt = A.M.ticksPerBar({ num: m[0], den: m[1] }), b;
+    for (b = 0; b < bars; b++) { if (!ns.some(function (n) { return n[0] <= b * bt + bt - 480 && n[0] + n[1] >= b * bt + bt - 480; })) { hole++; } }
+    ok(A.d.cfg.ar.piano && A.d.cfg.ar.piano.lg === 1 && pb <= 1.01 && tg <= 1.01 && hole === 0, m.join("/") + " lead guitar: the piano holds one chord per bar (no gap), together with the guitar ≤ 1 per bar", { lg: A.d.cfg.ar.piano && A.d.cfg.ar.piano.lg, perBar: pb, together: tg, holes: hole });
+  });
+  var BR = make({ meter: [12, 8], bars: 16, secs: [["Aメロ", 4], ["ブリッジ", 4], ["サビ", 8]] }, { style: "pop", lead: "gtr" }), brs = BR.M.sectionsOf(BR.p())[1], brn = BR.notesOf("piano").filter(function (n) { return n[0] >= brs.tick && n[0] < brs.tick + brs.len; });
+  ok(brn.length > 4 * 4, "the long-chord rule leaves other piano patterns alone (bridge arpeggio keeps its notes)", brn.length);
 
   // ---------- 4. ボイシング（既存の voice() ＝ 前の和音に近い転回。計測の結果、新しい規則は入れない ＝ GAME_DESIGN §349 A66 の結果）----------
   [["ballad", M4, "piano"], ["ballad", M4, "str"], ["gospel", M4, "piano"], ["b68", M12, "piano"]].forEach(function (cs) {
