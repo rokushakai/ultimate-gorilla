@@ -238,7 +238,7 @@
     for (k = 0; k < 4; k++) { c.add(t0 + (n - 4 + k) * STEP, 0, 38, c.v(0.45 + k * 0.12)); }
   }
   function crash(c, b, v) { if (b % 8 === 0) { c.add(b * c.bt, 0, 49, c.v(v)); } }
-  function ctone(c, b, center, prev) { return c.vl && window.UGArr ? window.UGArr.vlVoice(c.ch(b).pcs, center + c.rs, prev) : voice(c.ch(b).pcs, center + c.rs, prev); }
+  function ctone(c, b, center, prev) { return voice(c.ch(b).pcs, center + c.rs, prev); }
   function bassOf(c, b, pc) { return pcIn(pc === undefined ? c.ch(b).bass : pc, 31 + c.rs); }
   var PATS = [
     // --- リズム・ベル（ドラムのトラック・ステップの画面で直せる）---
@@ -865,7 +865,7 @@
     for (i = 0; i < RANGES.length; i++) { if (RANGES[i][0] === g.range) { rs = RANGES[i][2]; } }
     var c = {
       bars: g.bars, bt: bt, num: num, den: den, bl: den === 8 && num % 3 === 0 ? 1440 : Math.round(PPQ * 4 / den), nb: den === 8 && num % 3 === 0 ? num / 3 : num,
-      key: g.key, mode: g.mode, r: r, dens: g.dens, rs: P.drum ? 0 : rs + clamp(Math.round(Number(o.rsx) || 0), -12, 12), nofill: !!g.nofill, vl: !!o.vl, // §349 A66: vl ＝ 声部の移動の少ない転回・rsx ＝ 音域を半音でずらす
+      key: g.key, mode: g.mode, r: r, dens: g.dens, rs: P.drum ? 0 : rs + clamp(Math.round(Number(o.rsx) || 0), -12, 12), nofill: !!g.nofill, // §349 A66: rsx ＝ 音域を半音でずらす（メロディの下へ など）
       ch: function (b) { return chordOf(g.key, chords[b % chords.length]); },
       v: function (base) { var x = base * (1 + amt * (r() * 2 - 1)); return r3(clamp(x, 0.08, 1)); },
       add: function (t, d, m, v) { t = Math.round(t); if (t < 0 || t >= g.bars * bt) { return; } d = Math.round(d); if (d > 0 && t + d > g.bars * bt) { d = g.bars * bt - t; } notes.push([t, Math.max(P.drum ? 0 : 1, d), clamp(Math.round(m), 0, 127), v]); }
@@ -1611,7 +1611,7 @@
     var cust = {}, i, AR = o.ar && window.UGArr ? window.UGArr : null, chs0 = AR ? AR.colorChords(o.chords, o.ar, o.kmode, pat(o.pat)) : o.chords; // §349 A66: コードの色（曲のコードは変えない）
     for (i = 0; i < o.bars; i++) { cust[i] = chs0[i]; }
     var go = { pat: o.pat, key: o.key, prog: "p1", bars: o.bars, range: o.range, vel: 1, dens: o.dens, seed: o.seed, custom: cust, mode: o.kmode };
-    if (AR) { go.vl = !!o.ar.vl; go.rsx = Number(o.ar.rs) || 0; }
+    if (AR) { go.rsx = Number(o.ar.rs) || 0; }
     if (o.nofill) { go.nofill = 1; }
     var r = generate(go, o.meter);
     if (!r.ok) { return r; }

@@ -102,6 +102,7 @@
   - **デバッグ20本（§140）**: `btn-debug-v59-*`
   - **BGM_DATA生成音・切替タイミング・save schema・ゲームロジック: 変更なし**
   - **旧v0.52.1「BGMファイル再生基盤」はv0.59で実装済み**
+- **[作業中・最小の確かめだけ・未検証・未公開・ローカルのブランチ `wip/a65-arranger`] 🦍 A66 楽器どうしの連携**（§349）: `UGArr.post`（キックとベース `couple`・12/8 `twelve`・ベル `gaps`）・`colorChords`・`postStrum`。ボイシングは既存の `voice()` のまま（計測で新しい規則の利点が無かった）。`tests/test-arrlink.js`（32 件）。`node tests/run.js` ＝ 3838 件・Golden 36
 - **[作業中・最小の確かめだけ・未検証・未公開・ローカルのブランチ `wip/a65-arranger`（main ＝ v3.13 のまま）] 🦍 A65 自動編曲ディレクター**（§349）: 新しいファイル `arcade-daw-arrange.js`（`UGArr`）・🎸 バンドのタブの「🪄 おまかせ編曲」（スタイル 6・雰囲気・複雑さ・主役・盛り上がり・参加する楽器・案 3 つ）→ A41 の見本・確定。🎸 の楽器を 9 つに（ストリングス・ハープ・ベル・パッド）。規則は `xgen.ar`／`band.ar`。`tests/test-arrdirector.js`（40 件）。`node tests/run.js` ＝ 3806 件・Golden 36
 - **[v3.13 公開（2026-11-25）・実機の確かめが残る公開版] 🦍 A36〜A64 を GitHub Pages に**（§348）: 公開の方針を GitHub Pages への小刻みな公開に戻した（LAN の開発サーバーはやめる）。`?v=3.13`。Node 3764・Golden 36・Chrome（`s-ui` 15 ×2・保存の互換 `s-store` 19・回帰）。保存の形は v3.12 と同じ（v3.12 に戻しても曲は消えない）。**iPhone Safari・Cubasis 3・耳は未検証**。タグ・NAS のバックアップはまだ。**下の A41〜A64 の行の「未公開・版は v3.12 のまま」は公開の前の記録（いまは v3.13 で公開ずみ）**
 - **[作業中・最小の確かめだけ・未検証・未公開・版は v3.12 のまま・ローカルのブランチ `wip/a35-a52-preqa`] 🦍 A64 クリップからすぐ別テイク**（§347「A64」）: アレンジのクリップの欄（スマホ・PC Studio）の「🎞️ もう 1 テイク（すぐ録る）」（`UGDaw.clipTake` → `UGDawPlay.takeWhy`／`takeFromClip` → いまの `open`・`recStart`）。楽器は弾いた記録から（low G・カポも）。バンドのクリップ・フリーズ・テイク 8 個・録音中は理由。`tests/test-cliptake.js`（20 件）。`node tests/run.js` ＝ 3764 件・Golden 36・Chrome（`s26` 9 ×2・回帰）。アレンジから 4 → 2 操作。**iPhone・耳・Cubasis 3 は未検証**

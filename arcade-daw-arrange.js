@@ -133,6 +133,13 @@
     // 楽器ごとの規則の記録（クリップの xgen.ar／band.ar に入る）
     cfg.ar = {};
     on.forEach(function (id) { cfg.ar[id] = { st: S.id, cx: s.cx }; });
+    // §349 A66: 楽器どうしの規則
+    var col = S.col[s.cx] || 0;
+    if (cfg.ar.bass && has(on, "drums")) { cfg.ar.bass.kb = 1; cfg.ar.bass.gp = S.gap; if (s.cx >= 1) { cfg.ar.bass.ap = S.ap; } roles.bass = (roles.bass && roles.bass !== "伴奏" ? roles.bass + "・" : "") + "キックにそろえる" + (s.cx >= 1 ? "・コードの前に経過音" : ""); }
+    if (col) { ["piano", "str", "pad", "harp", "bell"].forEach(function (id) { if (cfg.ar[id]) { cfg.ar[id].col = col; } }); }
+    if (k0 === "c" && cls.length === 1 && has(cls, "c")) { on.forEach(function (id) { cfg.ar[id].tw = 1; }); } // 12/8 のまとまり（6/8 の曲では、小節の後半はない ＝ 何もしない）
+    if (cfg.ar.bell) { cfg.ar.bell.gap = 1; if (mel) { cfg.ar.bell.mr = [mel.lo, mel.hi]; } }
+    if (lead === "melody" && mel) { ["piano", "str", "pad"].forEach(function (id) { if (cfg.ar[id]) { cfg.ar[id].rs = Math.max(-12, Math.min(0, mel.lo - 2 - 66)); } }); } // 和音をメロディの下へ
     PIDS.forEach(function (id) { if (!roles[id] && cfg.parts[id] && cfg.parts[id].on) { roles[id] = has(extras, id) ? "飾り・ハーモニー（" + lbl(MOODS, s.mood) + "）" : "伴奏"; } });
     cfg.arr = s;
     var tracksNow = p.tracks.length, newT = on.filter(function (id) { return !Bn.bandTrack(p, id); }).length;
@@ -160,10 +167,94 @@
   function apply(p, setIn) { var d = design(p, setIn); if (!d.ok) { return d; } var r = BD().apply(p, d.cfg, { kind: "all" }, {}); r.design = d; return r; }
 
   // ---------- 生成の規則（🎄 の genPart から呼ばれる・A66 で中身を足す）----------
-  function colorChords(chords) { return chords; }
-  function post(r) { return r; }
-  function postStrum(p, notes, perf) { return { notes: notes, perf: perf }; }
-  function vlVoice(pcs, center, prev) { return X().voice(pcs, center, prev); }
+  // §349 A66: コードの色（和音の楽器だけ・曲のコードは変えない）。col: 1 ＝ 7th・2 ＝ 7th ＋ 9th（I・IV は add9）・3 ＝ 9th だけ（I・IV）
+  var SEV = { I: "Imaj7", IV: "IVmaj7", ii: "ii7", iii: "iii7", vi: "vi7", V: "V7" }, ADD9 = { I: "Iadd9", IV: "IVadd9" };
+  var SEV9 = { I: "Iadd9", IV: "IVmaj7", ii: "ii7", iii: "iii7", vi: "vi7", V: "V7" }, MIN7 = { i: "i7", iv: "iv7", VI: "VImaj7", III: "IIImaj7", "ii°": "iiø7", V: "V7" };
+  function colorChords(chords, ar, kmode, P) {
+    var col = ar && Number(ar.col) || 0;
+    if (!col || !P || P.drum || P.cat === "bass" || P.cat === "drum") { return chords; }
+    var map = kmode === "min" ? (col === 3 ? {} : MIN7) : (col === 1 ? SEV : (col === 2 ? SEV9 : ADD9));
+    return chords.map(function (c) { return map[c] || c; });
+  }
+  var SCALES = { maj: [0, 2, 4, 5, 7, 9, 11], min: [0, 2, 3, 5, 7, 8, 10] };
+  function pcIn(pc, lo) { return lo + ((pc - lo) % 12 + 12) % 12; }
+  function r3(v) { return Math.round(v * 1000) / 1000; }
+  function clampV(v) { return r3(Math.max(0.08, Math.min(1, v))); }
+  function byT(a, b) { return a[0] - b[0] || a[2] - b[2]; }
+  // 音階でとなりの音（dir の方向）
+  function diaStep(m, dir, key, mode) { var S = SCALES[mode] || SCALES.maj, k = ((Number(key) || 0) % 12 + 12) % 12, x = m + dir, g = 0; while (g++ < 13) { if (S.indexOf(((x - k) % 12 + 12) % 12) >= 0) { return x; } x += dir; } return m + dir; }
+  // 🎄 の genPart のあと・ノリの前に呼ばれる（r.notes はブロックの頭から・12/8 は 6/8 の 2 小節ぶんの形）
+  function post(r, o) {
+    var ar = o && o.ar;
+    if (!ar || !r || !r.notes) { return r; }
+    var M = DM(), bt = M.ticksPerBar(o.meter), L = o.bars * bt, P = X().pat(o.pat);
+    if (ar.kb && typeof ar.kb === "object" && !r.drum) { couple(r, o, bt, L); }
+    if (o.m12 && ar.tw) { twelve(r, o, bt, P); }
+    if (ar.gap && !r.drum) { gaps(r, o, bt); }
+    r.notes.sort(byT);
+    return r;
+  }
+  // §349 A66: キックとベース。キックの位置は、同じブロックのドラムと同じ設定で計算する（ドラムのクリップは読まない ＝ コードを変えても同じ）
+  //   ベースの発音 ＝ キック ∪ コードの変わり目（キックの無い所は休符）。高さはその時に鳴っているパターンの音（根音・5 度・オンコードのベース）
+  //   ap ＝ コードが変わる前の 8 分に経過音（"dia" 音階・"chro" 半音・前の音から 4 分以上あるときだけ）
+  function couple(r, o, bt, L) {
+    var kb = o.ar.kb, d = X().genPart({ pat: kb.pat, dens: kb.dens, range: "mid", key: o.key, kmode: o.kmode, chords: o.chords, bars: o.bars, meter: o.meter, type: kb.type, seed: kb.seed, snd: "@drum", sv: kb.sv, nofill: false, end: !!kb.end, gv: 0 });
+    if (!d.ok) { return; }
+    var K = [], CC = [], b, lastBar = o.end ? (o.bars - 1) * bt : -1, gap = Number(o.ar.gp) || 60;
+    d.notes.forEach(function (n) { if ((n[2] === 36 || n[2] === 35) && n[0] < L && K.indexOf(n[0]) < 0) { K.push(n[0]); } });
+    if (!K.length) { return; }
+    for (b = 0; b < o.bars; b++) { if (b === 0 || o.chords[b] !== o.chords[b - 1]) { CC.push(b * bt); } }
+    var R = K.concat(CC).filter(function (t, i, a) { return a.indexOf(t) === i && (lastBar < 0 || t <= lastBar); }).sort(function (x, y) { return x - y; });
+    var src = r.notes.slice().sort(byT);
+    if (!src.length) { return; }
+    function at(t) { var best = null; src.forEach(function (n) { if (n[0] <= t && (!best || n[0] > best[0] || (n[0] === best[0] && n[2] < best[2]))) { best = n; } }); return best || src[0]; }
+    var out = [];
+    R.forEach(function (t, i) {
+      var nx = i + 1 < R.length ? R[i + 1] : L, s = at(t), cc = CC.indexOf(t) >= 0;
+      out.push([t, t === lastBar ? L - t : Math.max(60, nx - t - gap), s[2], clampV(s[3] * (cc ? 1.04 : 0.95))]);
+    });
+    if (o.ar.ap) {
+      CC.forEach(function (c) {
+        if (c === 0 || (lastBar >= 0 && c > lastBar)) { return; }
+        var pv = null, nn = null;
+        out.forEach(function (n) { if (n[0] < c && (!pv || n[0] > pv[0])) { pv = n; } if (n[0] === c) { nn = n; } });
+        if (!pv || !nn || c - pv[0] < 960 || nn[2] === pv[2]) { return; }
+        var dir = pv[2] < nn[2] ? -1 : 1, ap = o.ar.ap === "chro" ? nn[2] + dir : diaStep(nn[2], dir, o.key, o.kmode);
+        if (ap === pv[2]) { return; }
+        pv[1] = Math.max(60, c - 480 - pv[0] - gap);
+        out.push([c - 480, 480 - gap, ap, clampV(pv[3] * 0.85)]);
+      });
+    }
+    r.notes = out.sort(byT);
+  }
+  // §349 A66: 12/8 ＝ 6/8 を 2 回並べた形 → 4 つの付点 4 分のまとまりの 1 つ目を強く（3 つ目 ＝ 後半の頭を弱める）・ベースは後半の頭で同じ音をくり返さない（5 度へ）
+  function twelve(r, o, bt, P) {
+    var bar = bt * 2, b;
+    r.notes.forEach(function (n) { if (n[0] % bar === bt) { n[3] = clampV(n[3] * 0.86); } });
+    if (!P || P.cat !== "bass") { return; }
+    for (b = 0; b + 1 < o.bars; b += 2) {
+      if (o.chords[b] !== o.chords[b + 1]) { continue; }
+      var t0 = b * bt, t1 = t0 + bt, n0 = null, n1 = null;
+      r.notes.forEach(function (n) { if (n[0] === t0 && (!n0 || n[2] < n0[2])) { n0 = n; } if (n[0] === t1 && (!n1 || n[2] < n1[2])) { n1 = n; } });
+      if (!n0 || !n1 || n0[2] !== n1[2]) { continue; }
+      var ch = X().chordOf(o.key, o.chords[b]), f = n1[2] - ((n1[2] - ch.fifth) % 12 + 12) % 12;
+      if (f < 28) { f += 12; }
+      if (f !== n1[2]) { n1[2] = f; }
+    }
+  }
+  // §349 A66: ベル・飾り ＝ 小節の頭（みんなが鳴る所）を外す・メロディがあればその上へ
+  function gaps(r, o, bt) {
+    var keep = r.notes.filter(function (n) { return n[0] % bt !== 0; });
+    if (keep.length) { r.notes = keep; }
+    if (o.ar.mr) { var lo = o.ar.mr[1] + 3; r.notes.forEach(function (n) { while (n[2] < lo && n[2] + 12 <= 108) { n[2] += 12; } }); }
+  }
+  // §349 A66・A67: ギター・ウクレレのストローク（🪕 の strumMake の結果・クリップの頭から）。音符を消すときは弦の番号（perf.str）も同じ順で消す
+  function postStrum(p, notes, perf, ar, a, b) {
+    if (!ar || !notes) { return { notes: notes, perf: perf }; }
+    var M = DM(), m = M.meterAt(p, a), ns = notes.map(function (n) { return n.slice(); });
+    if (ar.tw && m.num === 12 && m.den === 8) { ns.forEach(function (n) { var x = n[0] % 5760; if (x >= 2880 && x < 2940) { n[3] = clampV(n[3] * 0.86); } }); } // 12/8: 3 つ目のまとまりを弱める（弦の時間差の 60 tick まで）
+    return { notes: ns, perf: perf };
+  }
 
   // ---------- 画面（🎸 バンドのタブの「🪄 おまかせ編曲」）----------
   var ui = { set: null, setP: "", pick: "", list: null, msg: "" };
@@ -223,7 +314,7 @@
   window.UGArr = {
     VERSION: 1, STYLES: STYLES, MOODS: MOODS, CXS: CXS, LEADS: LEADS, ARCS: ARCS, PLANS: PLANS, PIDS: PIDS, EXTRAS: EXTRAS, LONG: LONG, LONG_OF: LONG_OF,
     mcls: mcls, style: style, defSet: defSet, cleanSet: cleanSet, melodyOf: melodyOf, design: design, proposals: proposals, plan: plan, apply: apply,
-    colorChords: colorChords, post: post, postStrum: postStrum, vlVoice: vlVoice,
+    colorChords: colorChords, post: post, postStrum: postStrum,
     ui: function () { return ui; }, html: html, act: act, bind: bind
   };
 })();
