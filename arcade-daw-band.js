@@ -311,14 +311,16 @@
     var rs = resolvePat(P, e.pat, blk.meter);
     if (!rs.ok) { it.act = "skip"; it.why = rs.why; rep.items.push(it); return; }
     var snd0 = cfg.parts[P.id] && cfg.parts[P.id].snd ? cfg.parts[P.id].snd : P.snd, snd = t ? (trackSnd(t) || snd0) : snd0, seed = seedOf(cfg, P, blk), ar = e.ar ? copy(e.ar) : null;
+    if (ar && ar.br && blk.b0 + blk.bars !== blk.secEnd) { delete ar.br; } // §349 A67: ブレイクはセクションの最後のブロックだけ
+    if (ar && ar.end && !blk.end) { delete ar.end; }
     if (ar && P.id === "bass" && ar.kb) { var ed = eff(cfg, "drums", blk.id), rd = ed.on ? resolvePat(part("drums"), ed.pat, blk.meter) : null; if (rd && rd.ok) { ar.kb = { pat: rd.pat, dens: ed.dens, seed: seedOf(cfg, part("drums"), blk), sv: ed.sv, type: blk.type, end: blk.end ? 1 : 0 }; } else { delete ar.kb; } } // §349 A66: キックの位置はドラムと同じ設定で計算する（ドラムのクリップは読まない）
-    var g = P.kind === "xm" ? genXm(p, blk, P, e, rs, seed, snd, ar) : genStrum(p, blk, P, e, rs);
+    var g = P.kind === "xm" ? genXm(p, blk, P, e, rs, seed, snd, ar) : genStrum(p, blk, P, { on: e.on, dens: e.dens, pat: e.pat, sv: e.sv, ar: ar }, rs);
     if (!g.ok) { it.act = "skip"; it.why = g.why; rep.items.push(it); return; }
     if (!t) { t = makeBandTrack(p, P, snd); if (!t) { it.act = "skip"; it.why = "トラックが " + M.MAX_TRACKS + " 本でいっぱいです"; rep.items.push(it); return; } rep.tracksNew++; }
     ov.forEach(function (c) { cutOut(p, t, c, blk.a, blk.b); });
     var name = ("🎸 " + P.name + "・" + (blk.sec ? blk.sec.name : "小節 " + (blk.b0 + 1))).substring(0, 40);
     var band = { v: 1, part: P.id, kind: P.kind, sec: blk.id, pat: rs.pat, dens: e.dens, sv: e.sv };
-    if (P.kind === "strum" && e.ar) { band.ar = copy(e.ar); } // §349 A67: ストロークの規則（コードを変えたときも同じ）
+    if (P.kind === "strum" && ar) { band.ar = copy(ar); } // §349 A67: ストロークの規則（コードを変えたときも同じ）
     if (P.kind === "strum" && g.gv > 0) { band.gv = g.gv; } // §347 A49
     var c = M.newMidiClip(p, t, blk.a, blk.b - blk.a, P.kind === "xm" ? g.notes : [], name);
     if (P.kind === "xm") {

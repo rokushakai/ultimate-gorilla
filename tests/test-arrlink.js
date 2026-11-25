@@ -39,7 +39,7 @@ module.exports = async function () {
 
   // ---------- 4. ボイシング（既存の voice() ＝ 前の和音に近い転回。計測の結果、新しい規則は入れない ＝ GAME_DESIGN §349 A66 の結果）----------
   [["ballad", M4, "piano"], ["ballad", M4, "str"], ["gospel", M4, "piano"], ["b68", M12, "piano"]].forEach(function (cs) {
-    var A = make(cs[1], { style: cs[0], plan: "rich" }), va = S0.voiceMove(A, cs[2], 55), mx = S0.maxLeap(A, cs[2], 55);
+    var A = make(cs[1], { style: cs[0], plan: "rich", dev: false }), va = S0.voiceMove(A, cs[2], 55) /* セクションの音域の変化（A67 のサビ）は別 ＝ 展開なしで */, mx = S0.maxLeap(A, cs[2], 55);
     ok(va.n > 0 && va.move <= 2 && mx <= 7 && va.common >= 0.3, cs[0] + " " + cs[2] + ": chord changes move each voice ≤ 2 semitones on average, no voice leaps > 7, common tones kept", [va, mx]);
   });
 
