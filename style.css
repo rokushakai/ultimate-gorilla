@@ -2189,6 +2189,14 @@ button.daw-pos[data-act="goBar"] { min-width: 64px; min-height: 36px; background
 .dxb-a-keep { border-color: #ffd166; color: #ffd166; }
 .dxb-a-skip, .dxb-a-del { border-color: #ff7675; color: #ffadad; }
 .dxb-whys { margin: 4px 0 0; padding-left: 18px; color: #ffd166; }
+/* §349 A65: 🪄 おまかせ編曲（案のカード ＝ 縦に・選んだ案は緑の枠） */
+.dxa-row > span { min-width: 4.5em; }
+.dxa-cards { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.dxa .dxa-card { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; width: 100%; padding: 8px 10px; }
+.dxa .dxa-card small { font-weight: normal; line-height: 1.35; }
+.dxa .dxa-card .dxa-ic { font-size: 18px; letter-spacing: 2px; }
+.dxa .dxa-card.daw-on { box-shadow: inset 0 0 0 4px #06d6a0; background: #e9fff8; }
+.dxa-roles { margin: 4px 0; padding-left: 18px; }
 /* §347 A43: 📐 自分の演奏をパターンにする */
 .dpl-my .dpl-myname { min-height: 34px; font-size: 14px; width: 12em; max-width: 100%; }
 .dpl-mylist { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }

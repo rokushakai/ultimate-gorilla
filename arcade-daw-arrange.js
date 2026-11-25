@@ -1,0 +1,229 @@
+// arcade-daw-arrange.js — §349 A65 自動編曲ディレクター（🪄 おまかせ編曲）・A66 楽器どうしの連携・A67 曲全体の展開
+// 仕組み（GAME_DESIGN §349）: スタイル・雰囲気・複雑さ・主役・盛り上がり・参加する楽器から、A41 の 🎸 バンドの設定（cfg）を組む。
+// 音符を作るのは A41 の UGBand.run（見本 ＝ 写しの曲で同じ関数・確定・↶ 1 回・手直しを守る）と 🎄 の既存パターン。新しいパターンは作らない。
+// 楽器どうしの規則は、クリップの xgen.ar／band.ar に記録する（コードを変えたときの作りなおしでも同じ規則）。説明できる決まった規則だけ（AI の通信なし）。ES5。
+(function () {
+  "use strict";
+  function DM() { return window.UGDawModel; }
+  function X() { return window.UGXmas || null; }
+  function BD() { return window.UGBand || null; }
+  function PL() { return window.UGDawPlay || null; }
+  function esc(s) { return String(s === undefined || s === null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+  function copy(o) { return o === undefined ? undefined : JSON.parse(JSON.stringify(o)); }
+  function clampN(v, lo, hi, d) { var n = Number(v); if (!isFinite(n)) { return d; } return n < lo ? lo : (n > hi ? hi : n); }
+  function has(a, x) { return a.indexOf(x) >= 0; }
+
+  // ---------- 表 ----------
+  // 拍子の種類: "4"（x/4）・"3"（3/4）・"c"（6/8・12/8）
+  function mcls(m) { return m && m.den === 8 && m.num % 3 === 0 && m.num > 3 ? "c" : (m && m.num === 3 && m.den === 4 ? "3" : "4"); }
+  var PIDS = ["drums", "bass", "piano", "gtr", "uke", "str", "harp", "bell", "pad"], EXTRAS = ["str", "harp", "bell", "pad"];
+  // ピアノの「長い和音」（ギターが刻むときのピアノ）。拍子ごと（密度 0 ＝ 小節・付点 4 分の和音）
+  var LONG = ["balladPiano", "pianoBlock", "sixEightPiano"], LONG_OF = { "4": "balladPiano", "3": "pianoBlock", c: "sixEightPiano" };
+  // スタイル: pats ＝ 拍子ごとのパターン（xm ＝ 🎄・gtr／uke ＝ 🪕）・dens ＝ 密度（複雑さ「ふつう」のとき）・lead ＝ おまかせの主役
+  //   simple／std ＝ 案の楽器・ex ＝ 雰囲気ごとに足す楽器の順（リッチ）・col ＝ 複雑さごとのコードの色（0 なし・1 7th・2 7th ＋ 9th・3 9th だけ）
+  //   gap ＝ ベースの音の切れ（tick）・ap ＝ 経過音（"dia" 音階・"chro" 半音）・brk ＝ サビの前のブレイク
+  var STYLES = [
+    { id: "pop", name: "ポップス", icon: "&#x1F3A4;", meters: ["4", "3", "c"], lead: "gtr",
+      pats: { "4": { drums: "pop8", bass: "popBass8", piano: "popPiano8", gtr: "pop8", uke: "pop8", str: "stringsHalf", harp: "harpArp", bell: "bellObb", pad: "padSwell" },
+        "3": { drums: "waltzDrums", bass: "waltzBass", piano: "waltzPiano", gtr: "waltz", uke: "waltz", str: "stringsLong", harp: "harpArp", bell: "bellObb", pad: "padSwell" },
+        c: { drums: "drums68", bass: "bassRoot5", piano: "sixEightPiano", gtr: "cfolk", uke: "cfolk", str: "stringsLong", harp: "harpFlow", bell: "bellObb", pad: "padSwell" } },
+      dens: { drums: 1, bass: 1, piano: 1, gtr: 1, uke: 1, str: 1, harp: 1, bell: 1, pad: 0 }, simple: ["drums", "bass", "gtr"], std: ["drums", "bass", "piano", "gtr"],
+      ex: { bright: ["bell", "str", "harp"], calm: ["pad", "harp", "str"], emo: ["str", "harp", "pad"], power: ["str", "pad", "bell"] }, col: [0, 0, 3], gap: 60, ap: "dia", brk: true },
+    { id: "acoustic", name: "アコースティック", icon: "&#x1FA95;", meters: ["4", "3", "c"], lead: "gtr",
+      pats: { "4": { drums: "brush", bass: "balladBass", piano: "arpPiano", gtr: "folk", uke: "folk", str: "stringsLong", harp: "harpArp", bell: "bellPing", pad: "padSwell" },
+        "3": { drums: "brush", bass: "waltzBass", piano: "arpPiano", gtr: "waltz", uke: "waltz", str: "stringsLong", harp: "harpArp", bell: "bellPing", pad: "padSwell" },
+        c: { drums: "drums68", bass: "balladBass", piano: "arpPiano", gtr: "cfolk", uke: "c8", str: "stringsLong", harp: "harpFlow", bell: "bellPing", pad: "padSwell" } },
+      dens: { drums: 0, bass: 1, piano: 0, gtr: 1, uke: 1, str: 0, harp: 0, bell: 0, pad: 0 }, simple: ["bass", "gtr"], std: ["drums", "bass", "gtr", "uke"],
+      ex: { bright: ["bell", "harp", "str"], calm: ["harp", "pad", "str"], emo: ["str", "harp", "pad"], power: ["str", "bell", "pad"] }, col: [0, 0, 3], gap: 40, ap: "dia", brk: false },
+    { id: "ballad", name: "バラード", icon: "&#x1F56F;&#xFE0F;", meters: ["4", "3", "c"], lead: "piano",
+      pats: { "4": { drums: "ballad", bass: "balladBass", piano: "balladPiano", gtr: "arpSlow", uke: "arpSlow", str: "stringsLong", harp: "harpArp", bell: "bellPing", pad: "padSwell" },
+        "3": { drums: "brush", bass: "waltzBass", piano: "arpPiano", gtr: "arp3", uke: "arp3", str: "stringsLong", harp: "harpArp", bell: "bellPing", pad: "padSwell" },
+        c: { drums: "drums68", bass: "balladBass", piano: "sixEightPiano", gtr: "carp", uke: "carp", str: "stringsLong", harp: "harpFlow", bell: "bellPing", pad: "padSwell" } },
+      dens: { drums: 0, bass: 1, piano: 1, gtr: 0, uke: 0, str: 0, harp: 0, bell: 0, pad: 0 }, simple: ["bass", "piano"], std: ["drums", "bass", "piano", "str"],
+      ex: { bright: ["bell", "harp", "pad"], calm: ["pad", "harp", "bell"], emo: ["harp", "pad", "bell"], power: ["pad", "bell", "harp"] }, col: [0, 1, 2], gap: 30, ap: "dia", brk: false },
+    { id: "rock", name: "ロック", icon: "&#x1F918;", meters: ["4", "3", "c"], lead: "gtr",
+      pats: { "4": { drums: "pop8", bass: "popBass8", piano: "pianoBlock", gtr: "beat16", uke: "pop8", str: "stringsHalf", harp: "harpArp", bell: "bellPing", pad: "organHold" },
+        "3": { drums: "waltzDrums", bass: "waltzBass", piano: "pianoBlock", gtr: "waltz", uke: "waltz", str: "stringsHalf", harp: "harpArp", bell: "bellPing", pad: "organHold" },
+        c: { drums: "drums68", bass: "bassRoot5", piano: "sixEightPiano", gtr: "cddu", uke: "cddu", str: "stringsHalf", harp: "harpFlow", bell: "bellPing", pad: "organHold" } },
+      dens: { drums: 2, bass: 1, piano: 1, gtr: 2, uke: 1, str: 1, harp: 0, bell: 0, pad: 1 }, simple: ["drums", "bass", "gtr"], std: ["drums", "bass", "gtr", "piano"],
+      ex: { bright: ["str", "pad"], calm: ["pad", "str"], emo: ["str", "pad"], power: ["pad", "str"] }, col: [0, 0, 0], gap: 120, ap: "chro", brk: true },
+    { id: "b68", name: "6/8・12/8 のバラード", icon: "&#x1F30A;", meters: ["c"], lead: "piano",
+      pats: { c: { drums: "drums68", bass: "bassRoot5", piano: "sixEightPiano", gtr: "carp", uke: "c8", str: "stringsLong", harp: "harpFlow", bell: "bellObb", pad: "padSwell" } },
+      dens: { drums: 1, bass: 1, piano: 1, gtr: 0, uke: 0, str: 0, harp: 0, bell: 0, pad: 0 }, simple: ["bass", "piano"], std: ["drums", "bass", "piano", "gtr"],
+      ex: { bright: ["bell", "harp", "str"], calm: ["harp", "pad", "str"], emo: ["str", "harp", "pad"], power: ["str", "pad", "bell"] }, col: [0, 1, 2], gap: 40, ap: "dia", brk: false },
+    { id: "gospel", name: "ゴスペル・ソウル", icon: "&#x1F64C;", meters: ["4", "3", "c"], lead: "piano",
+      pats: { "4": { drums: "ballad", bass: "bassRoot5", piano: "balladPiano", gtr: "arpStrum", uke: "folk", str: "stringsLong", harp: "harpArp", bell: "bellPing", pad: "organHold" },
+        "3": { drums: "brush", bass: "waltzBass", piano: "jazzWaltzComp", gtr: "waltzB", uke: "waltz", str: "stringsLong", harp: "harpArp", bell: "bellPing", pad: "organHold" },
+        c: { drums: "drums68", bass: "bassRoot5", piano: "sixEightPiano", gtr: "carpP", uke: "c8", str: "stringsLong", harp: "harpFlow", bell: "bellPing", pad: "organHold" } },
+      dens: { drums: 1, bass: 1, piano: 1, gtr: 0, uke: 0, str: 0, harp: 0, bell: 0, pad: 0 }, simple: ["bass", "piano"], std: ["drums", "bass", "piano", "pad"],
+      ex: { bright: ["str", "bell"], calm: ["str", "harp"], emo: ["str", "harp"], power: ["str", "bell"] }, col: [1, 1, 2], gap: 40, ap: "chro", brk: true }
+  ];
+  var MOODS = [["bright", "明るい"], ["calm", "おだやか"], ["emo", "切ない"], ["power", "力強い"]];
+  var CXS = [[0, "シンプル"], [1, "ふつう"], [2, "こまかい"]];
+  var LEADS = [["auto", "おまかせ"], ["melody", "メロディ"], ["piano", "ピアノ"], ["gtr", "ギター"], ["uke", "ウクレレ"], ["str", "ストリングス"]];
+  var ARCS = [["flat", "一定"], ["std", "標準"], ["build", "だんだん"], ["big", "大きく"]];
+  var PLANS = [["simple", "シンプル", "少ない楽器で歌を支える"], ["std", "スタンダード", "スタイルの標準のバンド"], ["rich", "リッチ", "ストリングス・飾りを足す"]];
+  function style(id) { var i; for (i = 0; i < STYLES.length; i++) { if (STYLES[i].id === id) { return STYLES[i]; } } return null; }
+  function lbl(list, id) { var i; for (i = 0; i < list.length; i++) { if (list[i][0] === id) { return list[i][1]; } } return ""; }
+  function inList(list, id) { return list.some(function (x) { return x[0] === id; }); }
+
+  // ---------- 選択（曲に覚える p.ext.band.arr）----------
+  function defSet() { var u = {}; PIDS.forEach(function (id) { u[id] = true; }); return { v: 1, style: "pop", mood: "bright", cx: 1, lead: "auto", arc: "std", use: u, plan: "std", dev: true, seed: 1 }; }
+  function cleanSet(o) {
+    var s = defSet();
+    if (!o || typeof o !== "object") { return s; }
+    if (style(o.style)) { s.style = o.style; }
+    if (inList(MOODS, o.mood)) { s.mood = o.mood; }
+    s.cx = Math.round(clampN(o.cx, 0, 2, 1));
+    if (inList(LEADS, o.lead)) { s.lead = o.lead; }
+    if (inList(ARCS, o.arc)) { s.arc = o.arc; }
+    if (o.use && typeof o.use === "object") { PIDS.forEach(function (id) { if (o.use[id] !== undefined) { s.use[id] = !!o.use[id]; } }); }
+    if (inList(PLANS, o.plan)) { s.plan = o.plan; }
+    s.dev = o.dev === undefined ? true : !!o.dev;
+    s.seed = Math.max(1, Math.round(clampN(o.seed, 1, 99999, 1)));
+    return s;
+  }
+
+  // ---------- 曲を見る ----------
+  // 曲の拍子の種類（途中で変わる曲は全部）
+  function meterClasses(p) { var M = DM(), L = p.tempo && p.tempo.meters && p.tempo.meters.length ? p.tempo.meters : [M.meterAt(p, 0)], out = []; L.forEach(function (m) { var c = mcls(m); if (!has(out, c)) { out.push(c); } }); return out; }
+  // 主旋律（バンド・伴奏・つなぎで作ったものでない、ドラムでない MIDI のトラックの音符）→ { lo, hi, n } | null
+  function melodyOf(p) {
+    var M = DM(), lo = 127, hi = 0, n = 0;
+    p.tracks.forEach(function (t) {
+      if (t.kind !== "midi" || M.isDrum(t) || M.isAudio(t) || (t.ext && (t.ext.band || t.ext.linkTrack || t.ext.harm))) { return; }
+      t.clips.forEach(function (c) { if (c.type !== "midi" || (c.ext && (c.ext.xgen || c.ext.band))) { return; } c.notes.forEach(function (q) { lo = Math.min(lo, q[2]); hi = Math.max(hi, q[2]); n++; }); });
+    });
+    return n ? { lo: lo, hi: hi, n: n } : null;
+  }
+  function strumKind(pat) { var P = PL(); return P && P.patOf ? P.patOf(pat)[2] : "s"; } // "s" ストローク・"a" アルペジオ
+
+  // ---------- 組む（A65）→ { ok, why, cfg, parts, extras, roles, lead, desc } ----------
+  function design(p, setIn) {
+    var M = DM(), Bn = BD(), XX = X();
+    if (!M || !Bn || !XX) { return { ok: false, why: "必要なファイル（🎄・🎸）を読みこめていません" }; }
+    var s = cleanSet(setIn), S = style(s.style), cls = meterClasses(p), m0 = M.meterAt(p, 0);
+    var bad = cls.filter(function (c) { return !has(S.meters, c); });
+    if (bad.length) { return { ok: false, why: S.name + "は " + (has(S.meters, "c") && S.meters.length === 1 ? "6/8・12/8" : S.meters.map(function (c) { return c === "c" ? "6/8・12/8" : (c === "3" ? "3/4" : "4/4"); }).join("・")) + " の曲で使えます（この曲は " + m0.num + "/" + m0.den + "）" }; }
+    var k0 = mcls(m0), pats = S.pats[k0], mel = melodyOf(p);
+    var lead = s.lead === "auto" || (s.lead === "melody" && !mel) ? S.lead : s.lead;
+    var want = (s.plan === "simple" ? S.simple : S.std).slice();
+    if (lead !== "melody" && s.use[lead] && !has(want, lead)) { want.push(lead); }
+    want = want.filter(function (id) { return s.use[id]; });
+    var extras = [];
+    if (s.plan === "rich") { (S.ex[s.mood] || []).forEach(function (id) { if (extras.length < 2 && s.use[id] && !has(want, id) && pats[id]) { extras.push(id); } }); }
+    var on = want.concat(extras);
+    if (!on.length) { return { ok: false, why: "参加する楽器を 1 つ以上選んでください" }; }
+    var cfg = Bn.defCfg(), roles = {};
+    cfg.seed = s.seed; cfg.secs = {}; cfg.fill = has(on, "drums");
+    PIDS.forEach(function (id) { var q = cfg.parts[id]; if (!q) { return; } q.on = has(on, id); q.pat = pats[id] || ""; q.dens = S.dens[id] !== undefined ? S.dens[id] : 1; });
+    // 複雑さ・雰囲気（密度は 0〜2）
+    function dn(id, d) { var q = cfg.parts[id]; q.dens = Math.max(0, Math.min(2, q.dens + d)); }
+    if (s.cx === 0) { ["drums", "piano", "gtr", "uke", "harp", "bell"].forEach(function (id) { if (id !== lead) { dn(id, -1); } }); }
+    if (s.cx === 2) { ["drums", "piano", "gtr", "harp", "bell"].forEach(function (id) { dn(id, 1); }); }
+    if (s.mood === "calm") { dn("drums", -1); }
+    if (s.mood === "power") { dn("drums", 1); dn("gtr", 1); }
+    if (cfg.parts[lead] && cfg.parts[lead].on && lead !== "drums" && lead !== "bass") { dn(lead, 1); roles[lead] = "主役（密度を 1 段上）"; }
+    // 役割分担（A66 の土台）: ギターが刻む ＝ ピアノは長い和音・ピアノが主役（分散和音）＝ ギターは拍の頭だけ・ギターとウクレレ ＝ 主役でないほうは拍の頭だけ
+    var G = cfg.parts.gtr, U = cfg.parts.uke, Pn = cfg.parts.piano;
+    if (G.on && U.on) { var sub = lead === "uke" ? G : U; sub.dens = 0; roles[lead === "uke" ? "gtr" : "uke"] = "拍の頭だけ（" + (lead === "uke" ? "ウクレレ" : "ギター") + "と重ねない）"; }
+    var strumBusy = (G.on && G.dens >= 1 && strumKind(G.pat) === "s") || (U.on && U.dens >= 1 && strumKind(U.pat) === "s" && !G.on);
+    if (Pn.on && lead !== "piano" && strumBusy) { Pn.pat = LONG_OF[k0]; Pn.dens = 0; roles.piano = "長い和音（" + (G.on ? "ギター" : "ウクレレ") + "が刻む）"; }
+    else if (Pn.on && lead === "piano") { if (G.on) { G.dens = 0; roles.gtr = "拍の頭だけ（ピアノが主役）"; } if (U.on) { U.dens = 0; roles.uke = "拍の頭だけ（ピアノが主役）"; } }
+    // 楽器ごとの規則の記録（クリップの xgen.ar／band.ar に入る）
+    cfg.ar = {};
+    on.forEach(function (id) { cfg.ar[id] = { st: S.id, cx: s.cx }; });
+    PIDS.forEach(function (id) { if (!roles[id] && cfg.parts[id] && cfg.parts[id].on) { roles[id] = has(extras, id) ? "飾り・ハーモニー（" + lbl(MOODS, s.mood) + "）" : "伴奏"; } });
+    cfg.arr = s;
+    var tracksNow = p.tracks.length, newT = on.filter(function (id) { return !Bn.bandTrack(p, id); }).length;
+    return { ok: true, cfg: cfg, set: s, style: S, parts: on, extras: extras, roles: roles, lead: lead, tracks: tracksNow + newT, desc: descOf(s, S, on, extras, lead) };
+  }
+  function pname(id) { var Bn = BD(), i; for (i = 0; i < Bn.PARTS.length; i++) { if (Bn.PARTS[i].id === id) { return Bn.PARTS[i].name; } } return id; }
+  function picon(id) { var Bn = BD(), i; for (i = 0; i < Bn.PARTS.length; i++) { if (Bn.PARTS[i].id === id) { return Bn.PARTS[i].icon; } } return ""; }
+  function descOf(s, S, on, extras, lead) {
+    var core = on.filter(function (id) { return !has(extras, id); }).map(pname).join("・");
+    return S.name + "・" + lbl(PLANS, s.plan) + ": " + core + (extras.length ? " ＋ " + extras.map(pname).join("・") : "") + (lead && lead !== "melody" ? "（主役 " + pname(lead) + "）" : "（主役 メロディ）");
+  }
+  // 案 3 つ（設定だけ・音符は作らない ＝ 軽い）
+  function proposals(p, setIn) {
+    var s = cleanSet(setIn), out = [], i;
+    for (i = 0; i < PLANS.length; i++) {
+      var s2 = copy(s); s2.plan = PLANS[i][0];
+      var d = design(p, s2);
+      if (!d.ok) { return { ok: false, why: d.why, list: [] }; }
+      out.push({ plan: PLANS[i][0], name: PLANS[i][1], ok: true, cfg: d.cfg, parts: d.parts, extras: d.extras, roles: d.roles, tracks: d.tracks, desc: d.desc });
+    }
+    return { ok: true, list: out };
+  }
+  // 見本・確定（A41 の UGBand.plan／apply をそのまま）
+  function plan(p, setIn) { var d = design(p, setIn); if (!d.ok) { return d; } var r = BD().plan(p, d.cfg, { kind: "all" }, {}); r.design = d; return r; }
+  function apply(p, setIn) { var d = design(p, setIn); if (!d.ok) { return d; } var r = BD().apply(p, d.cfg, { kind: "all" }, {}); r.design = d; return r; }
+
+  // ---------- 生成の規則（🎄 の genPart から呼ばれる・A66 で中身を足す）----------
+  function colorChords(chords) { return chords; }
+  function post(r) { return r; }
+  function postStrum(p, notes, perf) { return { notes: notes, perf: perf }; }
+  function vlVoice(pcs, center, prev) { return X().voice(pcs, center, prev); }
+
+  // ---------- 画面（🎸 バンドのタブの「🪄 おまかせ編曲」）----------
+  var ui = { set: null, setP: "", pick: "", list: null, msg: "" };
+  function setOf(p) { if (!ui.set || ui.setP !== p.id) { ui.set = cleanSet(p.ext && p.ext.band && p.ext.band.arr); ui.setP = p.id; ui.pick = ""; ui.list = null; ui.msg = ""; } return ui.set; }
+  function chip(v, label, on, dis) { return '<button class="dxm-chip' + (on ? " on" : "") + '" data-xa="' + esc(v) + '"' + (on ? ' aria-pressed="true"' : '') + (dis ? ' disabled' : '') + '>' + label + '</button>'; }
+  function row(title, inner) { return '<div class="dxm-opt dxa-row"><span>' + title + '</span>' + inner + '</div>'; }
+  function html(h) {
+    var p = h.project(), s = setOf(p), cls = meterClasses(p), x = '<div class="dxa">';
+    x += '<p class="small">スタイルと曲のイメージを選ぶと、楽器ごとの役割（だれが刻む・だれが和音をのばす・飾り）を決めて、曲のコード（🎼）から MIDI のアレンジを作ります。どれもふつうの MIDI（あとで直せる）。案を選ぶ → 見本 → 試聴 → ✅ 確定（↶ 1 回で戻る）。</p>';
+    x += row("スタイル", STYLES.map(function (S) { var ok = cls.every(function (c) { return has(S.meters, c); }); return chip("style:" + S.id, S.icon + " " + esc(S.name) + (ok ? "" : "<small>（この拍子は×）</small>"), s.style === S.id); }).join(""));
+    x += row("雰囲気", MOODS.map(function (m) { return chip("mood:" + m[0], m[1], s.mood === m[0]); }).join(""));
+    x += row("複雑さ", CXS.map(function (m) { return chip("cx:" + m[0], m[1], s.cx === m[0]); }).join(""));
+    x += row("主役", LEADS.map(function (m) { return chip("lead:" + m[0], m[1], s.lead === m[0]); }).join(""));
+    x += row("盛り上がり", ARCS.map(function (m) { return chip("arc:" + m[0], m[1], s.arc === m[0]); }).join(""));
+    x += row("楽器", PIDS.map(function (id) { return chip("use:" + id, picon(id) + " " + pname(id), s.use[id]); }).join(""));
+    x += row("曲の展開", chip("dev", "&#x1F3BC; セクションごとに展開", s.dev, !DM().sectionsOf(p).length) + ' <button class="modal-btn dxm-b" data-xa="seed" title="同じ設定で別の形">&#x1F3B2; ' + s.seed + '</button>');
+    var pr = ui.list || (ui.list = proposals(p, s));
+    if (!pr.ok) { x += '<div class="daw-msg dxb-why">&#x26A0;&#xFE0F; ' + esc(pr.why) + '</div>'; }
+    else {
+      x += '<div class="dxa-cards">' + pr.list.map(function (c) {
+        return '<button class="modal-btn dxa-card' + (ui.pick === c.plan ? ' daw-on' : '') + '" data-xa="pick:' + c.plan + '"><b>' + esc(c.name) + '</b><span class="dxa-ic">' + c.parts.map(picon).join("") + '</span><small>' + esc(c.desc.replace(/^[^:]*: /, "")) + '・トラック ' + c.tracks + '</small></button>';
+      }).join("") + '</div>';
+      if (ui.pick) { var cur = pr.list.filter(function (c) { return c.plan === ui.pick; })[0]; if (cur) { x += '<ul class="small dxa-roles">' + cur.parts.map(function (id) { return '<li>' + picon(id) + ' ' + esc(pname(id)) + ': ' + esc(cur.roles[id] || "伴奏") + '</li>'; }).join("") + '</ul>'; } }
+    }
+    if (ui.msg) { x += '<div class="daw-msg dxm-msg">' + ui.msg + '</div>'; }
+    return x + '</div>';
+  }
+  function changed() { ui.list = null; ui.pick = ""; var b = BD() && BD().ui(); if (b) { b.plan = null; } }
+  function act(h, v) {
+    var p = h.project(), s = setOf(p), m;
+    ui.msg = "";
+    if ((m = /^style:(\w+)$/.exec(v)) && style(m[1])) { s.style = m[1]; changed(); }
+    else if ((m = /^mood:(\w+)$/.exec(v)) && inList(MOODS, m[1])) { s.mood = m[1]; changed(); }
+    else if ((m = /^cx:([0-2])$/.exec(v))) { s.cx = Number(m[1]); changed(); }
+    else if ((m = /^lead:(\w+)$/.exec(v)) && inList(LEADS, m[1])) { s.lead = m[1]; changed(); }
+    else if ((m = /^arc:(\w+)$/.exec(v)) && inList(ARCS, m[1])) { s.arc = m[1]; changed(); }
+    else if ((m = /^use:(\w+)$/.exec(v)) && has(PIDS, m[1])) { s.use[m[1]] = !s.use[m[1]]; changed(); }
+    else if (v === "dev") { s.dev = !s.dev; changed(); }
+    else if (v === "seed") { s.seed = s.seed % 99999 + 1; changed(); }
+    else if ((m = /^pick:(\w+)$/.exec(v)) && inList(PLANS, m[1])) {
+      var s2 = copy(s); s2.plan = m[1];
+      var d = design(p, s2), b = BD().ui();
+      if (!d.ok) { ui.msg = "&#x26A0;&#xFE0F; " + esc(d.why); h.render(); return true; }
+      s.plan = m[1]; ui.pick = m[1];
+      b.cfg = d.cfg; b.cfgP = p.id; b.rng = { kind: "all", secs: [], bar: 1, bars: 8 }; b.force = false; b.msg = "";
+      b.plan = BD().plan(p, d.cfg, b.rng, {});
+    }
+    h.render();
+    return true;
+  }
+  function bind(root, h) {
+    if (!root || !root.querySelectorAll) { return; }
+    var bs = root.querySelectorAll("[data-xa]"), i;
+    for (i = 0; i < bs.length; i++) { bs[i].onclick = function (ev) { act(h, ev.currentTarget.getAttribute("data-xa")); }; }
+  }
+
+  window.UGArr = {
+    VERSION: 1, STYLES: STYLES, MOODS: MOODS, CXS: CXS, LEADS: LEADS, ARCS: ARCS, PLANS: PLANS, PIDS: PIDS, EXTRAS: EXTRAS, LONG: LONG, LONG_OF: LONG_OF,
+    mcls: mcls, style: style, defSet: defSet, cleanSet: cleanSet, melodyOf: melodyOf, design: design, proposals: proposals, plan: plan, apply: apply,
+    colorChords: colorChords, post: post, postStrum: postStrum, vlVoice: vlVoice,
+    ui: function () { return ui; }, html: html, act: act, bind: bind
+  };
+})();

@@ -20,7 +20,12 @@
     { id: "bass", name: "ベース", icon: "&#x1F50A;", snd: "xm-fingerbass", kind: "xm", cat: "bass", track: "ベース（バンド）" },
     { id: "piano", name: "ピアノ", icon: "&#x1F3B9;", snd: "xm-warmpiano", kind: "xm", cat: "keys", track: "ピアノ（バンド）" },
     { id: "gtr", name: "ギター", icon: "&#x1F3B8;", snd: "xm-steel", kind: "strum", inst: "gtr", track: "ギター（バンド）" },
-    { id: "uke", name: "ウクレレ", icon: "&#x1FA95;", snd: "xm-uke", kind: "strum", inst: "uke", track: "ウクレレ（バンド）" }
+    { id: "uke", name: "ウクレレ", icon: "&#x1FA95;", snd: "xm-uke", kind: "strum", inst: "uke", track: "ウクレレ（バンド）" },
+    // §349 A65: 足した楽器（はじめは OFF）。音符は 🎄 の既存パターン
+    { id: "str", name: "ストリングス", icon: "&#x1F3BB;", snd: "xm-strings", kind: "xm", cat: "str", track: "ストリングス（バンド）", x: true, pats: ["stringsLong", "stringsHalf", "counterLine", "pizz"] },
+    { id: "harp", name: "ハープ", icon: "&#x1FA89;", snd: "xm-harp", kind: "xm", cat: "str", track: "ハープ（バンド）", x: true, pats: ["harpArp", "harpFlow", "lullabyArp"] },
+    { id: "bell", name: "ベル", icon: "&#x1F514;", snd: "xm-glock", kind: "xm", cat: "bell", track: "ベル（バンド）", x: true, pats: ["bellObb", "bellPing", "bellPeal"] },
+    { id: "pad", name: "パッド・ホルン", icon: "&#x1F4EF;", snd: "xm-winterpad", kind: "xm", cat: "str", track: "パッド（バンド）", x: true, pats: ["padSwell", "hornPad", "organHold", "drone"] }
   ];
   // ピアノに出す 🎄 の鍵盤のパターン（ギター風のものは出さない）
   var KEYS_OK = ["popPiano8", "arpPiano", "balladPiano", "pianoBlock", "waltzPiano", "sixEightPiano", "jazzComp", "jazzWaltzComp", "neoSoul", "organChop"];
@@ -30,7 +35,9 @@
     bass: { "4/4": "bassRoot5", "3/4": "waltzBass", "6/8": "bassRoot5" },
     piano: { "4/4": "popPiano8", "3/4": "waltzPiano", "6/8": "sixEightPiano" },
     gtr: { "4": "pop8", "3": "waltz", "c": "cfolk" },
-    uke: { "4": "folk", "3": "waltz", "c": "cfolk" }
+    uke: { "4": "folk", "3": "waltz", "c": "cfolk" },
+    str: { "4/4": "stringsLong", "3/4": "stringsLong", "6/8": "stringsLong" }, harp: { "4/4": "harpArp", "3/4": "harpArp", "6/8": "harpFlow" },
+    bell: { "4/4": "bellObb", "3/4": "bellObb", "6/8": "bellObb" }, pad: { "4/4": "padSwell", "3/4": "padSwell", "6/8": "padSwell" }
   };
   var DENS = ["すくない", "ふつう", "多い"], SVS = [[0.85, "弱く"], [1, "そのまま"], [1.15, "強く"]];
   // §347 A42: おすすめの起伏（セクションの型 → 楽器ごとの [密度（−1 ＝ なし）, 強さ, パターン]）
@@ -49,7 +56,22 @@
   function part(id) { var i; for (i = 0; i < PARTS.length; i++) { if (PARTS[i].id === id) { return PARTS[i]; } } return null; }
 
   // ---------- 設定（曲に覚える p.ext.band）----------
-  function defCfg() { return { v: 1, parts: { drums: { on: true, pat: "", dens: 1 }, bass: { on: true, pat: "", dens: 1 }, piano: { on: true, pat: "", dens: 1 }, gtr: { on: true, pat: "", dens: 1 }, uke: { on: false, pat: "", dens: 1 } }, secs: {}, fill: true, seed: 1 }; }
+  function defCfg() { var c = { v: 1, parts: { drums: { on: true, pat: "", dens: 1 }, bass: { on: true, pat: "", dens: 1 }, piano: { on: true, pat: "", dens: 1 }, gtr: { on: true, pat: "", dens: 1 }, uke: { on: false, pat: "", dens: 1 } }, secs: {}, fill: true, seed: 1 }; PARTS.forEach(function (P) { if (P.x) { c.parts[P.id] = { on: false, pat: "", dens: 1 }; } }); return c; }
+  // §349 A65: おまかせ編曲の規則（楽器ごと・セクションごと）。小さな JSON だけ（決まったキー・数・文字）
+  var AR_KEYS = { st: "s", cx: "n", role: "s", vl: "n", col: "n", rs: "n", gap: "n", kb: "n", ap: "s", gp: "n", br: "n", end: "n", rg: "s", mr: "a" };
+  function cleanAr(o) {
+    if (!o || typeof o !== "object") { return null; }
+    var out = {}, k, n = 0;
+    for (k in AR_KEYS) {
+      if (!AR_KEYS.hasOwnProperty(k) || o[k] === undefined || o[k] === null) { continue; }
+      var v = o[k], ty = AR_KEYS[k];
+      if (ty === "n" && typeof v === "number" && isFinite(v)) { out[k] = Math.round(v * 1000) / 1000; n++; }
+      else if (ty === "s" && typeof v === "string" && v.length <= 20) { out[k] = v; n++; }
+      else if (ty === "a" && isArr(v) && v.length === 2 && v.every(function (z) { return typeof z === "number" && isFinite(z); })) { out[k] = [Math.round(v[0]), Math.round(v[1])]; n++; }
+    }
+    return n ? out : null;
+  }
+  function cleanLink(o) { if (!o || typeof o !== "object") { return null; } if (o.off) { return { off: true }; } var k = o.kinds || {}; return { kinds: { drum: !!k.drum, bass: !!k.bass, chord: !!k.chord, acc: !!k.acc }, dens: Math.round(clampN(o.dens, 1, 3, 1)), str: Math.round(clampN(o.str, 1, 3, 2)), seed: Math.max(1, Math.round(clampN(o.seed, 1, 99999, 1))) }; }
   function patStr(v) { return typeof v === "string" && v.length <= 40 ? v : ""; }
   function cleanCfg(o) {
     var c = defCfg(), k, j;
@@ -57,7 +79,7 @@
     if (o.parts && typeof o.parts === "object") {
       for (k = 0; k < PARTS.length; k++) {
         var id = PARTS[k].id, s = o.parts[id];
-        if (s && typeof s === "object") { c.parts[id] = { on: !!s.on, pat: patStr(s.pat), dens: Math.round(clampN(s.dens, 0, 2, 1)) }; }
+        if (s && typeof s === "object") { c.parts[id] = { on: !!s.on, pat: patStr(s.pat), dens: Math.round(clampN(s.dens, 0, 2, 1)) }; if (typeof s.snd === "string" && /^xm-[a-z0-9]{1,24}$/.test(s.snd)) { c.parts[id].snd = s.snd; } }
       }
     }
     if (o.secs && typeof o.secs === "object") {
@@ -68,14 +90,18 @@
         for (j = 0; j < PARTS.length; j++) {
           var q = sc.p && sc.p[PARTS[j].id];
           if (!q || typeof q !== "object") { continue; }
-          var d = q.d === undefined || q.d === null ? null : Math.round(clampN(q.d, -1, 2, 1)), w = { d: d, pat: patStr(q.pat), sv: q.sv === undefined || q.sv === null ? null : clampN(q.sv, 0.5, 1.5, 1) };
-          if (w.d !== null || w.pat || w.sv !== null) { out.p[PARTS[j].id] = w; }
+          var d = q.d === undefined || q.d === null ? null : Math.round(clampN(q.d, -1, 2, 1)), w = { d: d, pat: patStr(q.pat), sv: q.sv === undefined || q.sv === null ? null : clampN(q.sv, 0.5, 1.5, 1) }, wx = cleanAr(q.x);
+          if (wx) { w.x = wx; } // §349 A67: セクションの規則（ブレイク・音域など）
+          if (w.d !== null || w.pat || w.sv !== null || w.x) { out.p[PARTS[j].id] = w; }
         }
         if (out.sv !== 1 || Object.keys(out.p).length) { c.secs[k] = out; }
       }
     }
     c.fill = o.fill === undefined ? true : !!o.fill;
     c.seed = Math.max(1, Math.round(clampN(o.seed, 1, 99999, 1)));
+    if (o.ar && typeof o.ar === "object") { for (k = 0; k < PARTS.length; k++) { var ax = cleanAr(o.ar[PARTS[k].id]); if (ax) { (c.ar = c.ar || {})[PARTS[k].id] = ax; } } } // §349 A65
+    if (o.links && typeof o.links === "object") { for (k in o.links) { if (o.links.hasOwnProperty(k) && typeof k === "string" && k.length <= 40) { var lx = cleanLink(o.links[k]); if (lx) { (c.links = c.links || {})[k] = lx; } } } } // §349 A67
+    if (o.arr && typeof o.arr === "object" && window.UGArr) { c.arr = window.UGArr.cleanSet(o.arr); } // §349 A65: おまかせの選択
     return c;
   }
   // そのブロック（セクション）での楽器の設定 → { on, dens, pat, sv }
@@ -83,7 +109,9 @@
     var b = cfg.parts[pid], sc = secId && cfg.secs[secId] ? cfg.secs[secId] : null, q = sc && sc.p[pid] ? sc.p[pid] : null;
     if (!b || !b.on) { return { on: false }; }
     if (q && q.d === -1) { return { on: false, sec: true }; }
-    return { on: true, dens: q && q.d !== null && q.d >= 0 ? q.d : b.dens, pat: q && q.pat ? q.pat : b.pat, sv: r3((q && q.sv !== null ? q.sv : 1) * (sc ? sc.sv : 1)) };
+    var ar = cfg.ar && cfg.ar[pid] ? copy(cfg.ar[pid]) : null, k; // §349 A65〜A67: 規則（全体 ＋ セクション）
+    if (q && q.x) { ar = ar || {}; for (k in q.x) { if (q.x.hasOwnProperty(k)) { ar[k] = q.x[k]; } } }
+    return { on: true, dens: q && q.d !== null && q.d >= 0 ? q.d : b.dens, pat: q && q.pat ? q.pat : b.pat, sv: r3((q && q.sv !== null ? q.sv : 1) * (sc ? sc.sv : 1)), ar: ar };
   }
 
   // ---------- 曲のコード・範囲・ブロック ----------
@@ -147,7 +175,7 @@
     if (P.kind === "xm") {
       var mk = m.num + "/" + m.den, mk2 = mk === "12/8" ? "6/8" : mk, d = DEF[P.id][mk2];
       if (!d) { return { ok: false, why: mk + " の" + P.name + "のパターンがありません（4/4・3/4・6/8・12/8 で使えます）" }; }
-      var Q = pat ? XX.pat(pat) : null, okQ = !!(Q && Q.m.indexOf(mk2) >= 0 && Q.cat === P.cat && (P.id !== "piano" || KEYS_OK.indexOf(pat) >= 0));
+      var Q = pat ? XX.pat(pat) : null, okQ = !!(Q && Q.m.indexOf(mk2) >= 0 && (P.pats ? P.pats.indexOf(pat) >= 0 : Q.cat === P.cat) && (P.id !== "piano" || KEYS_OK.indexOf(pat) >= 0));
       var id = okQ ? pat : d;
       return { ok: true, pat: id, sub: !!pat && !okQ, name: XX.pat(id).name };
     }
@@ -177,7 +205,7 @@
   }
   var STATE_LBL = { gen: "作ったまま", groove: "ノリつき（作ったまま）", edited: "手で直した", none: "バンドで作ったものでない" };
   function bandTrack(p, pid) { var i; for (i = 0; i < p.tracks.length; i++) { var t = p.tracks[i]; if (t.ext && t.ext.band === pid && t.kind === "midi") { return t; } } return null; }
-  function makeBandTrack(p, P) { var t = X().makeTrack(p, P.snd, P.track); if (t) { t.ext.band = P.id; } return t; }
+  function makeBandTrack(p, P, snd) { var t = X().makeTrack(p, snd || P.snd, P.track); if (t) { t.ext.band = P.id; } return t; }
   function trackSnd(t) { return (t.ext && t.ext.xm) || (t.instrument && t.instrument.ext && t.instrument.ext.preset) || ""; }
 
   // ---------- 作る ----------
@@ -190,10 +218,10 @@
     }
     return out;
   }
-  function genXm(p, blk, P, e, rs, seed, snd) {
+  function genXm(p, blk, P, e, rs, seed, snd, ar) {
     var XX = X(), ci = chordInfo(p), chs = blk.chords.slice(), bars = blk.bars, met = blk.meter, gv = XX.songGroove(p);
     if (met.num === 12 && met.den === 8) { chs = []; blk.chords.forEach(function (c0) { chs.push(c0, c0); }); bars = blk.bars * 2; met = { num: 6, den: 8 }; } // A9-2 と同じ: 6/8 のパターン 2 小節ぶん
-    var r = XX.genPart({ pat: rs.pat, dens: e.dens, range: "mid", key: ci.key, kmode: ci.kmode, chords: chs, bars: bars, meter: met, type: blk.type, seed: seed, snd: snd, sv: e.sv, nofill: false, end: blk.end, gv: met.den === 4 ? gv : 0 });
+    var r = XX.genPart({ pat: rs.pat, dens: e.dens, range: ar && ar.rg ? ar.rg : "mid", key: ci.key, kmode: ci.kmode, chords: chs, bars: bars, meter: met, type: blk.type, seed: seed, snd: snd, sv: e.sv, nofill: false, end: blk.end, gv: met.den === 4 ? gv : 0, ar: ar || undefined, m12: blk.meter.num === 12 && blk.meter.den === 8 });
     if (!r.ok) { return r; }
     if (r.notes.length > 4000) { return { ok: false, why: "音符が 4000 をこえます" }; }
     return { ok: true, notes: r.notes, r: r, gv: met.den === 4 ? gv : 0 };
@@ -202,6 +230,7 @@
     var gv = blk.meter.den === 4 ? X().songGroove(p) : 0; // §347 A49: 曲のグルーヴ（🥁）をギター・ウクレレにも
     var r = PL().strumMake(p, { segs: segsOf(p, blk), a: blk.a, b: blk.b, pat: rs.pat, my: rs.my, inst: P.inst, capo: 0, lowG: false, dens: e.dens, sv: e.sv, anchor: blk.b0, from: "band", gv: gv });
     if (r.ok) { r.gv = gv; }
+    if (r.ok && e.ar && window.UGArr) { var ps = window.UGArr.postStrum(p, r.notes, r.perf, e.ar, blk.a, blk.b); r.notes = ps.notes; r.perf = ps.perf; } // §349 A67
     return r;
   }
   // ギター・ウクレレのクリップに音符と演奏の情報をつける（音符がそのまま入ったときだけ perf ＝ 作ったまま）
@@ -227,6 +256,7 @@
       else if (at >= b && at < e0) { R.push([at - b, n[1], n[2], n[3]]); RS.push(str ? str[i] : -1); }
     }
     function mark(cc, ns, ss) {
+      var xa = cc.ext.xgen && cc.ext.xgen.ar, ba = cc.ext.band && cc.ext.band.ar; if (xa) { delete xa.br; delete xa.end; } if (ba) { delete ba.br; delete ba.end; } // §349 A67: ブレイク・終わりはクリップの終わりの位置で決まる（分けたら外す）
       if (st !== "gen") { return; }
       if (cc.ext.xgen) { X().stampClip(cc, {}); }
       if (perfOk) { if (JSON.stringify(cc.notes) === JSON.stringify(ns)) { var pf = copy(perfOk); pf.str = ss; pf.raw = []; pf.sig = PL().sigOf(cc.notes); cc.ext.perf = pf; } else { delete cc.ext.perf; } }
@@ -276,20 +306,23 @@
     }
     if (!e.on) {
       if (ov.length) { ov.forEach(function (c) { cutOut(p, t, c, blk.a, blk.b); }); it.act = "del"; it.why = (e.sec ? "このセクションはなし" : "OFF") + (nG ? "（🌊 ノリも消えます）" : ""); rep.items.push(it); return; }
-      it.act = "off"; rep.items.push(it); return;
+      it.act = "off"; if (!P.x) { rep.items.push(it); } return; // §349: 足した楽器が OFF でクリップも無いときは見本に出さない（いままでの見本と同じ）
     }
     var rs = resolvePat(P, e.pat, blk.meter);
     if (!rs.ok) { it.act = "skip"; it.why = rs.why; rep.items.push(it); return; }
-    var snd = t ? (trackSnd(t) || P.snd) : P.snd, seed = seedOf(cfg, P, blk), g = P.kind === "xm" ? genXm(p, blk, P, e, rs, seed, snd) : genStrum(p, blk, P, e, rs);
+    var snd0 = cfg.parts[P.id] && cfg.parts[P.id].snd ? cfg.parts[P.id].snd : P.snd, snd = t ? (trackSnd(t) || snd0) : snd0, seed = seedOf(cfg, P, blk), ar = e.ar ? copy(e.ar) : null;
+    if (ar && P.id === "bass" && ar.kb) { var ed = eff(cfg, "drums", blk.id), rd = ed.on ? resolvePat(part("drums"), ed.pat, blk.meter) : null; if (rd && rd.ok) { ar.kb = { pat: rd.pat, dens: ed.dens, seed: seedOf(cfg, part("drums"), blk), sv: ed.sv, type: blk.type, end: blk.end ? 1 : 0 }; } else { delete ar.kb; } } // §349 A66: キックの位置はドラムと同じ設定で計算する（ドラムのクリップは読まない）
+    var g = P.kind === "xm" ? genXm(p, blk, P, e, rs, seed, snd, ar) : genStrum(p, blk, P, e, rs);
     if (!g.ok) { it.act = "skip"; it.why = g.why; rep.items.push(it); return; }
-    if (!t) { t = makeBandTrack(p, P); if (!t) { it.act = "skip"; it.why = "トラックが " + M.MAX_TRACKS + " 本でいっぱいです"; rep.items.push(it); return; } rep.tracksNew++; }
+    if (!t) { t = makeBandTrack(p, P, snd); if (!t) { it.act = "skip"; it.why = "トラックが " + M.MAX_TRACKS + " 本でいっぱいです"; rep.items.push(it); return; } rep.tracksNew++; }
     ov.forEach(function (c) { cutOut(p, t, c, blk.a, blk.b); });
     var name = ("🎸 " + P.name + "・" + (blk.sec ? blk.sec.name : "小節 " + (blk.b0 + 1))).substring(0, 40);
     var band = { v: 1, part: P.id, kind: P.kind, sec: blk.id, pat: rs.pat, dens: e.dens, sv: e.sv };
+    if (P.kind === "strum" && e.ar) { band.ar = copy(e.ar); } // §349 A67: ストロークの規則（コードを変えたときも同じ）
     if (P.kind === "strum" && g.gv > 0) { band.gv = g.gv; } // §347 A49
     var c = M.newMidiClip(p, t, blk.a, blk.b - blk.a, P.kind === "xm" ? g.notes : [], name);
     if (P.kind === "xm") {
-      c.ext.xgen = X().xgenOf(g.r.set); X().stampClip(c, { t: blk.type, sv: e.sv !== 1 ? e.sv : undefined, end: blk.end ? 1 : 0, gv: g.gv > 0 ? g.gv : undefined });
+      c.ext.xgen = X().xgenOf(g.r.set); X().stampClip(c, { t: blk.type, sv: e.sv !== 1 ? e.sv : undefined, end: blk.end ? 1 : 0, gv: g.gv > 0 ? g.gv : undefined, ar: ar || undefined, range: ar && ar.rg ? ar.rg : undefined }); // §349: 規則 xgen.ar
       c.ext.band = band;
     } else {
       if (rs.my) { g.perf.gen.my = copy(rs.my); } // §347 A43: 自分のパターンの中身を写す（ほかの端末でも作りなおせる）
@@ -329,7 +362,9 @@
       for (i = 0; i + 1 < L.length; i++) {
         var B = L[i + 1].tick, inside = rb.ivs.some(function (v) { return B > M.barToTick(p, v.b0) && B <= M.barToTick(p, v.b1); });
         if (!inside) { continue; }
-        var ex = XX.linkOf(p, L[i].id), lo = copy(ex ? ex.o : XX.linkRecOpt(L[i + 1])), bd = bandTrack(p, "drums"), bb = bandTrack(p, "bass");
+        var ex = XX.linkOf(p, L[i].id), cl = cfg.links && cfg.links[L[i].id]; // §349 A67: おまかせ編曲の境目ごとのつなぎ
+        if (cl && cl.off) { if (ex && XX.linkRemove) { XX.linkRemove(p, L[i].id); } continue; }
+        var lo = copy(cl ? cl : (ex ? ex.o : XX.linkRecOpt(L[i + 1]))), bd = bandTrack(p, "drums"), bb = bandTrack(p, "bass");
         lo.dt = bd ? bd.id : "none"; lo.bt = bb ? bb.id : "none"; // §347 A49: フィルはバンドのドラム・ベースに付ける（テンプレートのドラムには付けない）
         var pl = XX.linkPlan(p, L[i].id, lo);
         if (pl.ok) { XX.linkApply(p, pl); rep.links++; } else if (rep.linkSkip.indexOf(pl.why) < 0) { rep.linkSkip.push(pl.why); }
@@ -357,6 +392,7 @@
     var mt = M.meterAt(p, c.start), gv = mt.den !== 4 ? 0 : (gvOver !== undefined && gvOver !== null ? Number(gvOver) || 0 : Number(b.gv) || 0);
     var dens = over && over.dens !== undefined ? over.dens : b.dens, sv = over && Number(over.sv) > 0 ? Number(over.sv) : b.sv;
     var r = PL().strumMake(p, { segs: segsOf(p, blk), a: blk.a, b: blk.b, pat: over && over.pat ? over.pat : b.pat, my: my, inst: P.inst, capo: 0, lowG: false, dens: dens, sv: sv, anchor: b0, from: "band", gv: gv });
+    if (r.ok && b.ar && window.UGArr) { var ps = window.UGArr.postStrum(p, r.notes, r.perf, b.ar, blk.a, blk.b); r.notes = ps.notes; r.perf = ps.perf; } // §349 A67
     if (r.ok && my) { r.perf.gen.my = copy(my); }
     if (r.ok) { r.band = copy(b); r.band.dens = dens; r.band.sv = sv; if (gv > 0) { r.band.gv = gv; } else { delete r.band.gv; } delete r.band.gvx; }
     if (r.ok && gx) {
@@ -375,7 +411,7 @@
   function patOptions(P, cur, auto) {
     var XX = X(), PP = PL(), h = '<option value=""' + (!cur ? ' selected' : '') + '>' + esc(auto || "おまかせ（拍子に合わせる）") + '</option>', i;
     if (P.kind === "xm") {
-      XX.PATS.forEach(function (Q) { if (Q.cat !== P.cat || (P.id === "piano" && KEYS_OK.indexOf(Q.id) < 0)) { return; } h += '<option value="' + esc(Q.id) + '"' + (Q.id === cur ? ' selected' : '') + '>' + esc(Q.name) + '（' + esc(Q.m.join("・")) + '）</option>'; });
+      XX.PATS.forEach(function (Q) { if ((P.pats ? P.pats.indexOf(Q.id) < 0 : Q.cat !== P.cat) || (P.id === "piano" && KEYS_OK.indexOf(Q.id) < 0)) { return; } h += '<option value="' + esc(Q.id) + '"' + (Q.id === cur ? ' selected' : '') + '>' + esc(Q.name) + '（' + esc(Q.m.join("・")) + '）</option>'; });
       return h;
     }
     var CL = { any: "どの拍子でも", "4": "4/4", "3": "3/4", c: "6/8・12/8" };
@@ -457,9 +493,9 @@
   function tab(h) {
     var p = h.project(), cfg = cfgOf(p), x = '<div class="dxb">';
     x += '<p class="small">曲のコード（🎼）から、ベース・ドラム・ピアノ・ギター・ウクレレの MIDI をまとめて作ります。どれもふつうの MIDI（ピアノロール・ステップで直せる）。自分のメロディ・録音・テンプレートの伴奏・手で直したクリップは変えません。</p>' + infoHtml(p);
-    x += '<div class="dxm-tabs">' + chip("data-xb", "view:parts", "&#x1F3B8; 楽器", ui.view === "parts") + chip("data-xb", "view:secs", "&#x1F39A;&#xFE0F; セクションごと", ui.view === "secs") + '</div>';
-    x += ui.view === "secs" ? secsHtml(p, cfg) : partsHtml(p, cfg);
-    x += rangeHtml(p);
+    x += '<div class="dxm-tabs">' + (window.UGArr ? chip("data-xb", "view:arr", "&#x1FA84; おまかせ編曲", ui.view === "arr") : "") + chip("data-xb", "view:parts", "&#x1F3B8; 楽器", ui.view === "parts") + chip("data-xb", "view:secs", "&#x1F39A;&#xFE0F; セクションごと", ui.view === "secs") + '</div>';
+    if (ui.view === "arr" && window.UGArr) { x += window.UGArr.html(h); } // §349 A65: 案を選ぶ → いつもの見本・試聴・確定
+    else { x += ui.view === "secs" ? secsHtml(p, cfg) : partsHtml(p, cfg); x += rangeHtml(p); }
     x += '<div class="dxm-row small dxb-opts">' + chip("data-xb", "fill", "&#x1F517; セクションの終わりにフィル", cfg.fill && cfg.parts.drums.on, !cfg.parts.drums.on) + ' 手で直したクリップ: ' + chip("data-xb", "force:0", "残す", !ui.force) + chip("data-xb", "force:1", "上書きする", ui.force) + ' <button class="modal-btn dxm-b" data-xb="seed" title="同じ設定で別の形">&#x1F3B2; ' + cfg.seed + '</button></div>';
     if (ui.force) { x += '<div class="small dxb-warn">&#x26A0;&#xFE0F; 上書きする ＝ 範囲の中の、手で直したバンドのクリップの音符は消えます（↶ で戻せます）。バンドで作ったものでないクリップは、上書きでも変えません。</div>'; }
     x += '<div class="dpl-btns dxb-go"><button class="modal-btn dxm-b" data-xb="plan">&#x1F50D; 見本を作る</button>';
@@ -500,7 +536,7 @@
     var p = h.project(), cfg = cfgOf(p), m;
     ui.msg = ""; ui.done = false;
     if (v === "toPlay") { stopHear(h); if (h.go) { h.go("play"); } return true; } // §347 A46
-    if ((m = /^view:(parts|secs)$/.exec(v))) { ui.view = m[1]; }
+    if ((m = /^view:(parts|secs|arr)$/.exec(v))) { ui.view = m[1]; }
     else if ((m = /^on:(\w+)$/.exec(v)) && cfg.parts[m[1]]) { cfg.parts[m[1]].on = !cfg.parts[m[1]].on; dirty(); }
     else if ((m = /^dens:(\w+):([0-2])$/.exec(v)) && cfg.parts[m[1]]) { cfg.parts[m[1]].dens = Number(m[2]); dirty(); }
     else if ((m = /^cell:(.+):(\w+)$/.exec(v)) && cfg.parts[m[2]]) { cycleCell(cfg, m[1], m[2]); dirty(); }
@@ -545,6 +581,7 @@
         dirty(); h.render();
       };
     }
+    if (window.UGArr) { window.UGArr.bind(root, h); } // §349 A65
     var b1 = root.querySelector(".dxb-bar"), b2 = root.querySelector(".dxb-bars");
     if (b1) { b1.onchange = function () { var n = Math.round(Number(b1.value)); if (n >= 1 && n <= MAXB) { ui.rng.bar = n; } dirty(); h.render(); }; }
     if (b2) { b2.onchange = function () { var n = Math.round(Number(b2.value)); if (n >= 1 && n <= MAXB) { ui.rng.bars = n; } dirty(); h.render(); }; }
