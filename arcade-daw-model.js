@@ -143,7 +143,7 @@
   function viewBars(p) { var e = endTick(p), b = tickToBar(p, Math.max(0, e - 1)).bar; return Math.max(8, e > 0 ? b + 1 : 8); }
 
   // 曲の終わり（いちばん後ろのクリップがある小節の終わり・クリップが無ければ 8 小節）
-  function songEndTick(p) { var e = endTick(p); return e > 0 ? barToTick(p, tickToBar(p, e - 1).bar) : barToTick(p, 8); }
+  function songEndTick(p) { var e = endTick(p), L = sectionsOf(p), i; for (i = 0; i < L.length; i++) { e = Math.max(e, L[i].tick + L[i].len); } return e > 0 ? barToTick(p, tickToBar(p, e - 1).bar) : barToTick(p, 8); } // §347 A63: セクションの終わりまで（目印だけの構成でも曲の長さになる）
   // ループの範囲（practice.loopA〜loopB・おかしいときは曲の頭から終わりまで）
   function loopRange(p) {
     var pr = p && p.practice || {}, a = int(pr.loopA, 0, 0), b = int(pr.loopB, 0, 0);
@@ -1721,6 +1721,12 @@
   // ---------- §342 9B-1: 曲の構成（セクション ＝ markers の { kind: "section", id, tick, len, name, color }・目印だけ）----------
   var SECTION_NAMES = ["イントロ", "Aメロ", "Bメロ", "サビ", "間奏", "アウトロ"], SECTION_COLORS = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"];
   var MAX_SECTIONS = 32, MAX_CLIPS_PER_TRACK = 256, REPEAT_MAX = 16;
+  // §347 A63: 曲の構成のひな形（名前・小節の数）
+  var SECTION_TEMPLATES = [
+    { id: "a4b4s8", name: "Aメロ 4・Bメロ 4・サビ 8", secs: [["Aメロ", 4], ["Bメロ", 4], ["サビ", 8]] },
+    { id: "i4a8s8", name: "イントロ 4・Aメロ 8・サビ 8", secs: [["イントロ", 4], ["Aメロ", 8], ["サビ", 8]] },
+    { id: "a8b8s8", name: "Aメロ 8・Bメロ 8・サビ 8", secs: [["Aメロ", 8], ["Bメロ", 8], ["サビ", 8]] }
+  ];
   function isSection(m) { return isObj(m) && m.kind === "section" && typeof m.id === "string" && isFinite(Number(m.tick)) && Number(m.tick) >= 0 && isFinite(Number(m.len)) && Number(m.len) > 0; }
   // セクションの一覧（はじまりの順・読めないものは数えない・データは変えない）
   function sectionsOf(p) {
@@ -2469,7 +2475,7 @@
     audioInstrument: audioInstrument, isAudio: isAudio, audioTrackCount: audioTrackCount, addAudioTrack: addAudioTrack, parseWav: parseWav, wavLimitWhy: wavLimitWhy, hashBytes: hashBytes,
     assetRef: assetRef, sameAsset: sameAsset, findAsset: findAsset, assetUse: assetUse, audioClipCount: audioClipCount, assetRoomWhy: assetRoomWhy, audioClipLen: audioClipLen,
     addAudioClip: addAudioClip, audioEvents: audioEvents, audioSpan: audioSpan, setAudioEdit: setAudioEdit, clipAssets: clipAssets, takesOf: takesOf, activeTakeId: activeTakeId, addTake: addTake, selectTake: selectTake, removeTake: removeTake, takeRoomWhy: takeRoomWhy, MAX_TAKES: MAX_TAKES,
-    SECTION_NAMES: SECTION_NAMES, SECTION_COLORS: SECTION_COLORS, MAX_SECTIONS: MAX_SECTIONS, MAX_CLIPS_PER_TRACK: MAX_CLIPS_PER_TRACK, REPEAT_MAX: REPEAT_MAX, sectionsOf: sectionsOf, findSection: findSection, addSection: addSection, updateSection: updateSection, deleteSection: deleteSection, sectionRange: sectionRange,
+    SECTION_NAMES: SECTION_NAMES, SECTION_COLORS: SECTION_COLORS, MAX_SECTIONS: MAX_SECTIONS, SECTION_TEMPLATES: SECTION_TEMPLATES, MAX_CLIPS_PER_TRACK: MAX_CLIPS_PER_TRACK, REPEAT_MAX: REPEAT_MAX, sectionsOf: sectionsOf, findSection: findSection, addSection: addSection, updateSection: updateSection, deleteSection: deleteSection, sectionRange: sectionRange,
     repeatPlan: repeatPlan, repeatClip: repeatClip, clipsInSection: clipsInSection, sectionCopyPlan: sectionCopyPlan, copySection: copySection,
     DRUM_NAMES: DRUM_NAMES, DRUM_SILENT: DRUM_SILENT, drumName: drumName, // 9B-3
     MIDI_MAX_BYTES: MIDI_MAX_BYTES, MIDI_MAX_EVENTS: MIDI_MAX_EVENTS, MIDI_MAX_NOTES: MIDI_MAX_NOTES, MIDI_MAX_MS: MIDI_MAX_MS, MIDI_DRUM_LO: MIDI_DRUM_LO, MIDI_DRUM_HI: MIDI_DRUM_HI, MIDI_DRUM_EXTRA: MIDI_DRUM_EXTRA, DRUM_GM: DRUM_GM, GM_DRUM_NAMES: GM_DRUM_NAMES, MIDI_PRESET_GM: MIDI_PRESET_GM, // 9B-4

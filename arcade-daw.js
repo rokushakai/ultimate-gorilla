@@ -6439,7 +6439,29 @@
       if (st.root) { rerender(); }
       return r;
     },
-    jump: function (id) { var f = DM().findSection(project(), id); return f ? jumpTo(f.tick) : false; }
+    jump: function (id) { var f = DM().findSection(project(), id); return f ? jumpTo(f.tick) : false; },
+    // §347 A63: ひな形の見本（曲は変えない）。mode ＝ "add"（いまのセクションのうしろに足す）／"rep"（いまのセクションと置きかえる）。セクションが無いときは 1 小節目から
+    tplPlan: function (id, mode) {
+      var p = project(), M = DM(), T = (M.SECTION_TEMPLATES || []).filter(function (x) { return x.id === id; })[0], l = M.sectionsOf(p), rep = mode === "rep" || !l.length, start = 1, list = [], b;
+      if (!T) { return { ok: false, why: "ひな形が見つかりません" }; }
+      if (!rep) { var last = l[l.length - 1]; start = M.tickToBar(p, last.tick + last.len - 1).bar + 1; }
+      b = start; T.secs.forEach(function (z, i) { list.push({ name: z[0], bar: b, bars: z[1], color: M.SECTION_COLORS[(rep ? i : l.length + i) % M.SECTION_COLORS.length] }); b += z[1]; });
+      if (b - 1 > 256) { return { ok: false, why: "256 小節をこえます（" + start + "〜" + (b - 1) + " 小節）" }; }
+      if ((rep ? 0 : l.length) + list.length > M.MAX_SECTIONS) { return { ok: false, why: "セクションは " + M.MAX_SECTIONS + " 個までです" }; }
+      return { ok: true, id: id, name: T.name, mode: rep ? "rep" : "add", list: list, removed: rep ? l.length : 0, end: b - 1,
+        note: rep ? (l.length ? "いまのセクション " + l.length + " 個を置きかえます（目印だけ・クリップは消しません）" : "") : start + " 小節目から足します（いまのセクションはそのまま）" };
+    },
+    tpl: function (id, mode) {
+      var tp = sections.tplPlan(id, mode);
+      if (!tp.ok) { st.secMsg = tp.why; if (st.root) { rerender(); } return tp; }
+      var p = project(), M = DM(), s = snapAll(), k, r;
+      if (tp.mode === "rep") { M.sectionsOf(p).slice().forEach(function (z) { M.deleteSection(p, z.id); }); }
+      for (k = 0; k < tp.list.length; k++) { r = M.addSection(p, tp.list[k]); if (!r.ok) { p.markers = JSON.parse(JSON.stringify(s.markers)); st.secMsg = r.why; if (st.root) { rerender(); } return r; } } // 1 つでも足せなければ全部もどす
+      pushUndo(s); markDirty(); if (pl) { resync(); }
+      st.secMsg = ""; st.secUI = null; st.secTpl = null; st.secNote = "「" + tp.name + "」の構成にしました（セクション " + tp.list.length + " 個・" + tp.end + " 小節まで・↶ で戻せます）";
+      if (st.root) { rerender(); }
+      return { ok: true, n: tp.list.length, end: tp.end };
+    }
   };
   // 下書き（足す・変える・複製の欄）
   function secDraft(mode, id) {
@@ -6454,12 +6476,27 @@
     if (mode === "edit") { return { mode: "edit", id: id, name: f.name, bar: secBar(p, f.tick), bars: secBars(p, f.len), color: f.color }; }
     return { mode: "copy", id: id, dest: Math.ceil(M.songEndTick(p) / bt) + 1 };
   }
+  // §347 A63: 曲の構成のひな形（チップ → 見本 → この構成にする）。自由に作る ＝ いままでの「＋ セクションを足す」
+  function secTplHtml(p, l) {
+    var M = DM(), T = st.secTpl, h = '<div class="daw-info sec-tpl"><div class="small"><b>&#x1F4D0; ひな形でまとめて作る</b>（自由に作るときは「＋ セクションを足す」）</div><div class="da-btns">';
+    (M.SECTION_TEMPLATES || []).forEach(function (x) { h += '<button class="modal-btn daw-small' + (T && T.id === x.id ? ' daw-on' : '') + '" data-sx="tpl:' + x.id + '">' + escHtml(x.name) + '</button>'; });
+    h += '</div>';
+    if (T) {
+      var tp = sections.tplPlan(T.id, T.mode);
+      if (l.length) { h += '<div class="da-btns"><button class="modal-btn daw-small' + (T.mode !== "rep" ? ' daw-on' : '') + '" data-sx="tm:add">&#xFF0B; うしろに足す</button><button class="modal-btn daw-small' + (T.mode === "rep" ? ' daw-on' : '') + '" data-sx="tm:rep">&#x1F501; いまのセクションと置きかえる</button></div>'; }
+      if (tp.ok) { h += '<div class="small">' + tp.list.map(function (z) { return escHtml(z.name) + ' ' + z.bar + '〜' + (z.bar + z.bars - 1); }).join('・') + ' 小節' + (tp.note ? '<br>' + escHtml(tp.note) : '') + '<br>目印だけ（クリップ・音符は変えません）。曲の長さは ' + tp.end + ' 小節まで</div>'; }
+      else { h += '<div class="daw-msg">&#x26A0;&#xFE0F; ' + escHtml(tp.why) + '</div>'; }
+      h += '<div class="da-btns"><button class="modal-btn da-half" data-sx="tplOk"' + (tp.ok ? '' : ' disabled') + '>&#x2705; この構成にする</button><button class="modal-btn da-half" data-sx="tplCancel">やめる</button></div>';
+    }
+    return h + '</div>';
+  }
   function secHtml(p) {
     var M = DM(), l = M.sectionsOf(p), U = st.secUI, i, h, bt = M.barTicks(p);
     h = '<div class="daw dsec"><div class="daw-top"><button class="modal-btn daw-small" data-sx="back">&#x2190; アレンジ</button><b>&#x1F3BC; 曲の構成</b></div>' + projBarHtml(p) +
       '<div class="da-tools"><button class="modal-btn daw-small" data-sx="undo"' + (st.undo.length ? '' : ' disabled') + '>&#x21B6; 戻す<small>' + (st.undo.length || '') + '</small></button>' +
       '<button class="modal-btn daw-small" data-sx="add"' + (l.length >= M.MAX_SECTIONS ? ' disabled' : '') + '>&#xFF0B; セクションを足す</button></div>';
     if (st.secNote) { h += '<div class="da-note">' + escHtml(st.secNote) + '</div>'; }
+    if (!U) { h += secTplHtml(p, l); } // §347 A63
     if (U && (U.mode === "add" || U.mode === "edit")) {
       var chk = M.sectionRange(p, U.bar, U.bars, U.mode === "edit" ? U.id : null), nb = '';
       for (i = 0; i < M.SECTION_NAMES.length; i++) { nb += '<button class="modal-btn sec-nm' + (U.name === M.SECTION_NAMES[i] ? ' daw-on' : '') + '" data-sn="' + escHtml(M.SECTION_NAMES[i]) + '">' + escHtml(M.SECTION_NAMES[i]) + '</button>'; }
@@ -6502,7 +6539,11 @@
         var el = ev.currentTarget, v = el.getAttribute("data-sx"), U = st.secUI, t;
         if (v === "back") { st.view = "arr"; st.secUI = null; st.secMsg = ""; render(root, ctl); return; }
         if (v === "undo") { st.secUI = null; st.secMsg = ""; edit.undo(); return; }
-        if (v === "add") { st.secUI = secDraft("add"); st.secMsg = ""; again(); return; }
+        if (v === "add") { st.secUI = secDraft("add"); st.secTpl = null; st.secMsg = ""; again(); return; }
+        if (v && v.indexOf("tpl:") === 0) { st.secTpl = { id: v.substring(4), mode: DM().sectionsOf(project()).length ? "add" : "rep" }; st.secMsg = ""; again(); return; } // §347 A63
+        if ((v === "tm:add" || v === "tm:rep") && st.secTpl) { st.secTpl.mode = v.substring(3); again(); return; }
+        if (v === "tplCancel") { st.secTpl = null; again(); return; }
+        if (v === "tplOk" && st.secTpl) { sections.tpl(st.secTpl.id, st.secTpl.mode); return; }
         if (v === "cancel") { st.secUI = null; st.secMsg = ""; again(); return; }
         if ((t = el.getAttribute("data-sj"))) { sections.jump(t); return; }
         if ((t = el.getAttribute("data-se"))) { st.secUI = secDraft("edit", t); st.secMsg = ""; again(); return; }
@@ -7073,7 +7114,7 @@
     // §341 9A-12: マイク録音（テストからも呼ぶ）
     aedit: { open: function (id) { var ok = openAedit(id); if (ok && st.root) { rerender(); } return ok; }, set: aedit.set, step: aedit.step, reset: aedit.reset, play: aeditPlay, svg: aeditSvg, env: audEnv }, // 9A-13
     transportStop: transportStop,
-    sections: { list: sections.list, add: sections.add, update: sections.update, remove: sections.remove, copy: sections.copy, jump: sections.jump, html: function () { return secHtml(project()); }, draft: secDraft, open: function () { st.view = "sec"; st.secUI = null; if (st.root) { rerender(); } }, cue: function () { return st.cue; }, setUI: function (u) { st.secUI = u; if (st.root) { rerender(); } }, ui: function () { return st.secUI; } }, // 9B-1
+    sections: { list: sections.list, add: sections.add, update: sections.update, remove: sections.remove, copy: sections.copy, jump: sections.jump, tplPlan: sections.tplPlan, tpl: sections.tpl, html: function () { return secHtml(project()); }, draft: secDraft, open: function () { st.view = "sec"; st.secUI = null; if (st.root) { rerender(); } }, cue: function () { return st.cue; }, setUI: function (u) { st.secUI = u; if (st.root) { rerender(); } }, ui: function () { return st.secUI; } }, // 9B-1
     jumpTo: jumpTo, repeatUI: function () { return st.repeat; },
     backGame: backGame, goBackGame: goBackGame, // 9B-2
     stepRows: stepRows, // 9B-3
