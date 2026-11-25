@@ -287,6 +287,29 @@
     return { ok: true, bad: false, cur: mt.cur, list: out };
   }
   function takeCount(c) { var mt = mtOf(c); return mt === undefined ? 1 : (mtValid(mt) ? mt.list.length : MAX_TAKES); }
+  // §347 A64: アレンジのクリップから「🎞️ もう 1 テイク」できるか（理由 ＝ 録らない）。🎸 バンド・伴奏で作ったクリップは別テイクにしない（コードについてこなくなるので 🎸 で作りなおす）
+  function takeWhy(host, cid) {
+    var p = host.project(), M = DM(), f = cid ? M.findClip(p, cid) : null, c = f ? f.clip : null, x = c && c.ext ? c.ext : {};
+    if (!f) { return "クリップが見つかりません"; }
+    if (ui.rec || ui.crec) { return "録っているあいだはできません（いまの録音を終えてから）"; }
+    if (c.type !== "midi" || (M.isAudio && M.isAudio(f.track))) { return "MIDI のクリップで使えます"; }
+    if (x.band || (x.xgen && x.xgen.pat) || (x.perf && x.perf.src === "gen")) { return "🎸 バンド・伴奏で作ったクリップです。🎸 で作りなおしてください（別テイクにすると、コードを変えてもついてこなくなります）"; }
+    var w = clipWhy(p, c) || takeRoomWhy(c);
+    if (w) { return w; }
+    if (host.frozen && host.frozen(f.track.id)) { return "フリーズしたトラックでは別テイクを録れません（前のテイクが音声で鳴るため。フリーズを解除してから）"; }
+    return "";
+  }
+  // そのクリップの楽器（弾いた記録の楽器・チューニング・カポ ＝ 録ったときと同じ／無ければトラックの音色）・トラック・範囲（クリップ）で 🎞️ 別テイク → すぐカウントイン（A55 の nTake と同じ recStart）
+  function takeFromClip(host, cid) {
+    var why = takeWhy(host, cid);
+    if (why) { return { ok: false, why: why }; }
+    var p = host.project(), M = DM(), f = M.findClip(p, cid), x = f.clip.ext && f.clip.ext.perf, inst = x && INST[x.inst] ? x.inst : (M.isDrum(f.track) ? "drum" : instOfTrack(f.track));
+    open(host, f.track.id, { cid: cid, mode: "take", inst: inst });
+    if (x && INST[inst] && INST[inst].kind === "str") { if (inst === "uke") { ui.lowG = x.tun === "low"; } if (inst === "gtr") { ui.capo = Math.max(0, Math.round(Number(x.capo)) || 0); if (x.cmode === "form") { ui.cmode = "form"; } } }
+    ui.last = { cid: cid, moved: false, mode: "take", text: "", re: null };
+    if (!recStart(host)) { return { ok: false, why: String(ui.msg || "").replace(/^&#x26A0;&#xFE0F; /, "") || "録りはじめられませんでした" }; }
+    return { ok: true, cid: cid, inst: inst };
+  }
   function takeRoomWhy(c) {
     var mt = mtOf(c);
     if (mt !== undefined && !mtValid(mt)) { return "このクリップのテイクの情報が読めないので、別テイクは録れません（データは消さずに残しています）"; }
@@ -2603,7 +2626,7 @@
     ui: function () { return ui; }, busy: function () { return ui.rec ? ui.rec.tok : null; }, rec: function () { return ui.rec; },
     setChord: function (nm) { if (!chordOk(nm)) { return false; } ui.chord = nm; ui.auto = false; return true; },
     chordSegs: chordSegs, songSegs: songSegs, strokesIn: strokesIn, genRaw: genRaw, strumMake: strumMake, GEN_RING: GEN_RING, isComp: isComp, myPats: myPats, myPatGet: myPatGet, myPatSave: myPatSave, myPatDel: myPatDel, myPatFits: myPatFits, myPatClean: myPatClean, myPatExtract: myPatExtract, myStrokes: myStrokes, myHits: myHits, MYPAT_KEY: MYPAT_KEY, punchRange: punchRange, punchMerge: punchMerge, crecStart: crecStart, crecTick: crecTick, crecPress: crecPress, crecFinish: crecFinish, crecStop: crecStop, crecResult: crecResult, crecEdits: crecEdits, crecConfirm: crecConfirm, crecHear: crecHear, crecKey: crecKey, compCols: compCols, compBuild: compBuild, compApply: compApply, compHear: compHear, compSel: compSel, takeData: takeData, noteGroups: noteGroups, prerollOf: prerollOf, postrollOf: postrollOf, punchShadow: punchShadow, PREROLLS: PREROLLS, finishPunch: finishPunch, MODES: MODES, qzCompute: qzCompute, qzUndoCompute: qzUndoCompute, qzWrite: qzWrite, qzKind: qzKind, qzWhy: qzWhy, qzPlan: qzPlan, qzApply: qzApply, qzRemove: qzRemove, qzHear: qzHear, qzOf: qzOf, qzStep: qzStep, QZ_GRIDS: QZ_GRIDS, QZ_AMTS: QZ_AMTS, QZ_KIND: QZ_KIND, genPlan: genPlan, genPlace: genPlace, PATS: PATS, patsFor: patsFor, patOf: patOf, arpStrings: arpStrings, strokeHits: strokeHits,
-    gvMake: gvMake, gvFromClip: gvFromClip, gvFromPat: gvFromPat, gvSlot: gvSlot, gvSwingOf: gvSwingOf, gvBulkPlan: gvBulkPlan, gvBulkApply: gvBulkApply, gvBulkHear: gvBulkHear, gvWrite: gvWrite, gvSrcs: gvSrcs, gvTargets: gvTargets, gvPlan: gvPlan, gvApply: gvApply, gvHear: gvHear, gvTemplate: gvTemplate,
+    gvMake: gvMake, gvFromClip: gvFromClip, gvFromPat: gvFromPat, gvSlot: gvSlot, gvSwingOf: gvSwingOf, takeWhy: takeWhy, takeFromClip: takeFromClip, gvBulkPlan: gvBulkPlan, gvBulkApply: gvBulkApply, gvBulkHear: gvBulkHear, gvWrite: gvWrite, gvSrcs: gvSrcs, gvTargets: gvTargets, gvPlan: gvPlan, gvApply: gvApply, gvHear: gvHear, gvTemplate: gvTemplate,
     nextHtml: nextHtml,
     retPush: retPush, retPhrase: retPhrase, retPlan: retPlan, retKeep: retKeep, retBreak: retBreak, retCount: retCount, retPlay: retPlay, retReset: retReset, RET_SEC: RET_SEC, RET_EV: RET_EV, RET_BARS: RET_BARS, RET_GAP: RET_GAP,
     buildKeys: buildKeys, buildFor: buildFor, keyOn: keyOn, keyOff: keyOff, drumHit: drumHit, chordOn: chordOn, chordOff: chordOff, susSet: susSet, pianoVoice: pianoVoice, bassTone: bassTone, chordIv: chordIv, drumPads: drumPads, QGRID: QGRID,

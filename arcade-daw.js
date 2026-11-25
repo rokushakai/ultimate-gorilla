@@ -1349,7 +1349,7 @@
     }
     var c = f.clip, a = M.tickToBar(p, c.start), bars = Math.round(c.len / M.barTicks(p) * 100) / 100, au = c.type === "audio", dr = M.isDrum(f.track);
     var head = '<div class="dstu-eh"><b>' + (au ? "&#x1F3B5;" : (dr ? "&#x1F941;" : "&#x1F3B9;")) + ' ' + escHtml(clipLabel(c)) + '</b><span class="small">' + escHtml(f.track.name) + '・' + a.bar + ' 小節目から ' + bars + ' 小節</span>' +
-      (au ? '<button class="modal-btn daw-small" data-cl="edit">&#x2702;&#xFE0F; 編集（フルの画面）</button>' : '<button class="modal-btn daw-small" data-cl="roll">' + (dr ? "&#x1F941; パターンを直す" : "&#x1F3B9; 音符を直す") + '（フルの画面）</button>') + '</div>';
+      (au ? '<button class="modal-btn daw-small" data-cl="edit">&#x2702;&#xFE0F; 編集（フルの画面）</button>' : '<button class="modal-btn daw-small" data-cl="roll">' + (dr ? "&#x1F941; パターンを直す" : "&#x1F3B9; 音符を直す") + '（フルの画面）</button>' + (c.type === "midi" && PLY() ? '<button class="modal-btn daw-small" data-cl="take1">&#x1F39E;&#xFE0F; もう 1 テイク（すぐ録る）</button>' : '')) + '</div>'; // §347 A64
     return head + (au ? stWaveSvg(p, c) : stRollHtml(p, c));
   }
   // E. 🎧 リファレンス（波形・A／B・音量・ミュート。くわしくは、いまのリファレンスの画面）
@@ -1505,7 +1505,7 @@
       if (f) {
         var c = f.clip, a = M.tickToBar(p, c.start), bars = Math.round(c.len / M.barTicks(p) * 100) / 100, hid = M.hiddenNotes(c);
         return h + '<div class="daw-info da-panel"><div>&#x1F3B5; <b>' + escHtml(clipLabel(c)) + '</b>（' + escHtml(f.track.name) + '）: ' + a.bar + '小節目から ' + bars + '小節・音符 ' + (c.notes.length - hid) + ' 個' + (hid ? '（はみ出て鳴らない音符 ' + hid + ' 個）' : '') + midiTakeInfo(c) + '</div>' +
-          '<div class="da-btns">' + (M.isDrum(f.track) ? b("cl", "roll", "&#x1F941; パターンを直す", "da-wide") + (PLY() ? b("cl", "playx", "&#x1F941; 重ねる・別テイク", "da-wide") : "") : b("cl", "roll", "&#x1F3B9; 音符を直す", "da-wide") + (c.type === "midi" && PLY() ? b("cl", "playx", "&#x1FA95; 重ねる・別テイク", "da-wide") + b("cl", "gen", "&#x1FA84; 白玉 → ストローク", "da-wide") : "")) + b("cl", "dup", "&#x29C9; 複製") + b("cl", "repeat", "&#x1F501; 繰り返し") + b("cl", "left", "&#x25C0; 1小節") + b("cl", "right", "1小節 &#x25B6;") +
+          '<div class="da-btns">' + (M.isDrum(f.track) ? b("cl", "roll", "&#x1F941; パターンを直す", "da-wide") + (PLY() ? b("cl", "take1", "&#x1F39E;&#xFE0F; もう 1 テイク（すぐ録る）", "da-wide") + b("cl", "playx", "&#x1F941; 重ねる・別テイク", "da-wide") : "") : b("cl", "roll", "&#x1F3B9; 音符を直す", "da-wide") + (c.type === "midi" && PLY() ? b("cl", "take1", "&#x1F39E;&#xFE0F; もう 1 テイク（すぐ録る）", "da-wide") + b("cl", "playx", "&#x1FA95; 重ねる・別テイク", "da-wide") + b("cl", "gen", "&#x1FA84; 白玉 → ストローク", "da-wide") : "")) + b("cl", "dup", "&#x29C9; 複製") + b("cl", "repeat", "&#x1F501; 繰り返し") + b("cl", "left", "&#x25C0; 1小節") + b("cl", "right", "1小節 &#x25B6;") +
           b("cl", "shorter", "&#x2212; 短く") + b("cl", "longer", "&#xFF0B; 長く") + b("cl", "name", "&#x270F;&#xFE0F; 名前") + b("cl", "del", "&#x1F5D1;&#xFE0F; 削除") + '</div></div>';
       }
     }
@@ -2467,6 +2467,18 @@
       return { ok: true, cid: c.id, tid: t.id, moved: moved };
     }
   };
+  // §347 A64: アレンジのクリップから「🎞️ もう 1 テイク（すぐ録る）」＝ そのクリップの楽器・トラック・範囲で 別テイク をすぐ録る。録れないときは理由（アレンジのまま・曲は変えない）
+  function clipTake(cid) {
+    var Y = PLY();
+    if (!Y || !Y.takeFromClip) { return { ok: false, why: "🪕 弾いて録る を読みこめていません" }; }
+    if (rec.state !== "idle") { st.anote = "&#x26A0;&#xFE0F; 録音中はできません"; return { ok: false, why: "録音中はできません" }; }
+    var w = Y.takeWhy(playHost, cid);
+    if (w) { st.anote = "&#x26A0;&#xFE0F; " + escHtml(w); return { ok: false, why: w }; }
+    st.anote = ""; st.confirmDel = null; st.chooseAdd = false;
+    var r = Y.takeFromClip(playHost, cid);
+    st.view = "play"; // 録りはじめられなかったときも 🪕 の画面（理由はそこに出る）
+    return r;
+  }
   function openPlay(tid, o) {
     if (!PLY() || rec.state !== "idle") { return false; }
     st.confirmDel = null; st.chooseAdd = false;
@@ -6985,6 +6997,7 @@
           if (v === "edit") { st.anote = ""; if (openAedit(cid)) { render(root, ctl); } return; } // 9A-13
           if (v === "take") { st.anote = ""; if (recOpenTake(cid)) { rerender(); } return; } // 9A-14
           if (v === "playx") { st.anote = ""; if (openPlay(fc.track.id, { cid: cid, mode: "dub" })) { rerender(); } return; } // §346 A36
+          if (v === "take1") { clipTake(cid); rerender(); return; } // §347 A64
           if (v === "gen") { st.anote = ""; if (openPlay("", { gen: cid })) { rerender(); } return; } // §346 A38
           if (v === "dup") { ops.duplicate(cid); return; }
           if (v === "repeat") { st.anote = ""; st.repeat = { clip: cid, n: 2, bar: Math.round((fc.clip.start + fc.clip.len) / M.barTicks(p)) + 1 }; rerender(); return; } // 9B-1
@@ -7107,7 +7120,7 @@
       jump: function (sec) { var p = project(); return refJump(Math.round(DM().secToTick(p, Math.max(0, Number(sec) || 0)))); },
       show: function () { st.view = "ref"; if (st.root) { renderRef(st.root, st.ctl); } return true; }
     }, sendFx: sfApi, tempo: tpApi, showTempo: function () { st.view = "tempo"; if (st.root) { renderTempo(st.root, st.ctl); } return true; }, showSendFx: function () { st.view = "sendfx"; if (st.root) { renderSendFx(st.root, st.ctl); } return true; }, showMaster: function () { st.view = "master"; if (st.root) { renderMaster(st.root, st.ctl); } return true; }, auto: auApi, showAuto: function (id, target) { if (!DM().findTrack(project(), id)) { return false; } openAuto(id, "arr"); if (target && DM().AUTO_TARGETS[target]) { st.au.target = target; } if (st.root) { renderAuto(st.root, st.ctl); } return true; }, showFx: function (id) { if (!DM().findTrack(project(), id)) { return false; } st.view = "fx"; st.fxTrack = id; if (st.root) { renderFx(st.root, st.ctl); } return true; }, panText: panText, showMixer: function () { if (st.root) { st.view = "mix"; renderMix(st.root, st.ctl); } }, askDelete: function (id) { st.confirmDel = id; if (st.root) { rerender(); } }, undoDepth: function () { return st.undo.length; }, select: function (kind, id) { st.sel = kind ? { kind: kind, id: id } : null; st.anote = ""; if (st.root) { rerender(); } },
-    proj: proj, saveNow: saveNow, markDirty: markDirty, flushSave: flushSave, saveState: function () { return sv; }, readIndex: readIndex, loadProject: loadProject,
+    proj: proj, clipTake: clipTake, saveNow: saveNow, markDirty: markDirty, flushSave: flushSave, saveState: function () { return sv; }, readIndex: readIndex, loadProject: loadProject,
     showProj: function () { if (st.root) { st.view = "proj"; renderProj(st.root, st.ctl); } },
     // §341 9A-11: プロジェクトパック（ZIP）
     pack: { exportZip: packExport, importZip: packImport, start: packStart, load: packLoad, state: function () { return pk; }, plan: function () { return packPlan(project()); }, file: packFile, FORMAT: PACK_FORMAT, VERSION: PACK_VERSION, MAX_ZIP: PACK_MAX_ZIP },
