@@ -59,6 +59,7 @@
   // ---------- 再生（§341 9A-2）----------
   // 時計は AudioContext（UGMelody.audio.ctx の 1 つだけ）。25ms ごとに LOOK 秒先までの音を AudioContext の時刻で予約する（いまのシーケンサーと同じ）
   // 区間 seg = { t0（AudioContext の秒）, tick0 }: 曲の tick → 時刻 = t0 ＋ 秒(tick) − 秒(tick0)。ループで頭に戻る・BPM を変えたら区間を足す
+  var PW = { lim: 4000, asset: 12000, smp: 8000, stall: 3000 }; // §351: ▶ の待ちの上限（ms）・音の時計が動かないまま何 ms で止めるか（テストで短くする）
   var LOOK = 0.3, PUMP_MS = 25, START_LEAD = 0.08, TAIL_MS = 4000; // 9B-18: LOOK 0.12 → 0.3 秒（メインスレッドが約 0.27 秒止まっても予約が間に合う。間に合わない音は同じ瞬間にまとめて鳴り、重なってピークが上がる）
   var pl = null, plLog = [], plSeq = 0; // §347 A53: plSeq ＝ 再生ごとの番号（あとから録るの控えを再生ごとに分ける）。 pl: 再生中の状態。plLog: 予約した音の記録（テスト・確かめ用・最新 400 個）
   function SE() { var e = window.UGSynthEngine; return e && e.API === 1 ? e : null; }
@@ -687,6 +688,7 @@
   // タイマーから: いまから LOOK 秒先まで予約。区間の終わりに来たら、ループなら頭へ・でなければ終わりの時刻を決める
   function pump() {
     if (!pl) { return; }
+    if (pl.wd && !pl.wav && plStall()) { return; } // §351
     var p = st.project, now = pl.ac.currentTime, horizon = now + LOOK, guard = 0;
     while (guard++ < 16) {
       var seg = pl.segs[pl.segs.length - 1], h = segTick(p, seg, horizon), upto = Math.min(h, pl.segEnd);
@@ -734,7 +736,7 @@
   function stopPlay(keepPos) {
     if (lm.node || lm.state === "wait") { lmDetach("stop"); } // 9B-17: 測るのをやめる（数字は残す）
     clearTail(); takeHearStop(); // 9A-14: テイクの試聴も止める
-    if (typeof aud === "object" && aud) { aud.playTok = null; } // 9A-10: 素材を待っている ▶ もやめる
+    if (typeof aud === "object" && aud) { if (aud.playTok && st.msg && st.msg === aud.playMsg) { st.msg = ""; } aud.playTok = null; } // 9A-10: 素材を待っている ▶ もやめる（§351: 待ちの文も消す）
     if (pl) { stopTimers(); var m = pl.mix; pl = null; disposeMix(m); }
     if (!keepPos) { st.pos = 0; }
     drawHead();
@@ -776,8 +778,9 @@
       var tok = aud.playTok = {}, o2 = {}, k2;
       for (k2 in opts) { if (opts.hasOwnProperty(k2)) { o2[k2] = opts[k2]; } }
       o2.noWait = true;
-      st.msg = "音声の素材を読みこんでいます…（読みこめたら鳴りはじめます）"; dgLog("play", { s: "waitAssets" });
+      st.msg = aud.playMsg = "音声の素材を読みこんでいます…（読みこめたら鳴りはじめます）"; dgLog("play", { s: "waitAssets", ctx: ac.state || "" });
       ensureAssets(p, function () { if (aud.playTok === tok && st.project === p) { aud.playTok = null; startPlay(o2); rerender(); } });
+      playLate(tok, p, PW.asset, "assetTimeout", function () { var nA = usedAssets(p).filter(function (id) { return !aud.st[id] || aud.st[id] === "loading"; }).length; o2.note = "音声の素材の読みこみが " + Math.round(PW.asset / 1000) + " 秒で終わらなかったので、その音声のクリップ（素材 " + nA + " 個）なしで鳴らしています。⏹ → ▶ で、もう一度読みにいきます（続くときはページを読みなおしてください）"; startPlay(o2); }); // §351: 無期限に待たない
       return true;
     }
     // §343: 録音の音色（楽器のサンプル）を読みこんでから鳴らす（読めなければ 8 秒で、代わりのシンセの音で鳴らす）
@@ -785,8 +788,9 @@
       var tokS = aud.playTok = {}, o4 = {}, k4;
       for (k4 in opts) { if (opts.hasOwnProperty(k4)) { o4[k4] = opts[k4]; } }
       o4.noSmp = true; o4.noWait = true;
-      st.msg = "楽器の録音を読みこんでいます…（読みこめたら鳴りはじめます）"; dgLog("play", { s: "waitSmp" });
-      XM().load(XM().progsOf(opts.shadow || p), function () { if (aud.playTok === tokS && st.project === p) { aud.playTok = null; st.msg = ""; startPlay(o4); rerender(); } }, 8000);
+      st.msg = aud.playMsg = "楽器の録音を読みこんでいます…（読みこめたら鳴りはじめます）"; dgLog("play", { s: "waitSmp", ctx: ac.state || "" });
+      XM().load(XM().progsOf(opts.shadow || p), function () { if (aud.playTok === tokS && st.project === p) { aud.playTok = null; st.msg = ""; startPlay(o4); rerender(); } }, PW.smp + 1000);
+      playLate(tokS, p, PW.smp, "smpTimeout", function () { o4.note = "楽器の録音を " + Math.round(PW.smp / 1000) + " 秒で読みこめなかったので、代わりの音で鳴らしています（読みこめたら、次の ▶ から録音の音になります）"; startPlay(o4); }); // §351: 前と同じ 8 秒・理由を出す
       return true;
     }
     // 9B-10: Master FX が効くなら、リミッター（ワークレット）を読みこめてから鳴らす（録音の伴奏は待たない）
@@ -794,8 +798,9 @@
       var tokL = aud.playTok = {}, o3 = {}, k3;
       for (k3 in opts) { if (opts.hasOwnProperty(k3)) { o3[k3] = opts[k3]; } }
       o3.noLim = true; o3.noWait = true;
-      st.msg = "マスターのリミッターを準備しています…"; dgLog("play", { s: "waitLim" });
+      st.msg = aud.playMsg = "マスターのリミッターを準備しています…"; dgLog("play", { s: "waitLim", ctx: ac.state || "" });
       limLoad(ac, function () { if (aud.playTok === tokL && st.project === p) { aud.playTok = null; st.msg = ""; startPlay(o3); rerender(); } });
+      playLate(tokL, p, PW.lim, "limTimeout", function () { var sL = ac.__ugLim; if (sL && sL.st === "loading") { sL.st = "fail"; sL.late = true; } startPlay(o3); }); // §351: ワークレットが返ってこなくても、リミッターなしで鳴らす（あとで読めたら次の ▶ から使う）
       return true;
     }
     var E = SE(); if (E && E.setTempo) { try { E.setTempo(M.bpmAt(p, from)); } catch (e2) {} }
@@ -816,10 +821,40 @@
     pl.timer = setInterval(pump, PUMP_MS);
     loopHead();
     dgLog("play", { s: "ok", from: from, ctx: ac.state || "", prepMs: pl.start.prepMs }); // 9B-21
-    if (limKey(masterRtKey(p)) && limState(ac) === "fail") { st.msg = "このブラウザではマスターのリミッターを使えません（" + (masterRtKey(p) === "t" ? "True Peak の処理もしていません・" : "") + "リミッターなしで鳴らしています）"; } // 9B-10・9B-16
+    if (masterRtKey(p) && ac.__ugLim && ac.__ugLim.late && limState(ac) === "fail") { st.msg = "マスターのリミッターの準備が " + Math.round(PW.lim / 1000) + " 秒で終わらなかったので、リミッターなしで鳴らしています（ページを読みなおすと、もう一度準備します）"; } // §351
+    else if (limKey(masterRtKey(p)) && limState(ac) === "fail") { st.msg = "このブラウザではマスターのリミッターを使えません（" + (masterRtKey(p) === "t" ? "True Peak の処理もしていません・" : "") + "リミッターなしで鳴らしています）"; } // 9B-10・9B-16
     var miss = audMissing(p, clip);
     if (miss) { st.msg = "素材がない音声のクリップ " + miss + " 個は鳴りません（クリップを選んで「🔗 素材を選びなおす」）"; }
+    if (opts.note) { st.msg = opts.note + dgTail(); } // §351: 待ちきれずに鳴らした理由
+    pl.wd = opts.rec || opts.tag ? 0 : perfNow(); pl.wd0 = pl.wd; // §351: 音の時計が動いているかを見る（録音・弾いて録るの伴奏は見ない）
     return true;
+  }
+  // §351: 待ちの上限。tok の待ちがまだ続いていたら、理由を記録して go()（鳴らす）。⏹・別の ▶ で待ちが変わっていたら何もしない
+  function playLate(tok, p, ms, why, go) {
+    setTimeout(function () {
+      if (aud.playTok !== tok || st.project !== p) { return; }
+      aud.playTok = null; dgLog("play", { s: why, ms: ms });
+      go(); rerender();
+    }, ms);
+  }
+  // §351: AudioContext が running でないまま PW.stall ms（iPhone の suspended・interrupted）→ 止めて、理由と ▶ をもう一度を出す。自動ではやりなおさない（iPhone はタップの中でないと音を再開できない）
+  function plStall() {
+    var s = pl.ac.state, now = perfNow();
+    if (!s || s === "running") { pl.wd = now; return false; }
+    if (now - pl.wd < PW.stall) { return false; }
+    var t = Math.max(0, Math.floor(playTick())), cl = !!pl.clip;
+    dgLog("play", { s: "stall", ctx: s, at: t, ms: Math.round(now - pl.wd) });
+    stopPlay(true);
+    if (!cl) { st.cue = t; st.pos = t; st.paused = t > 0; } // クリップだけの再生は、曲の ▶ の位置を変えない
+    st.msg = "音を出せない状態なので、再生を止めました（音の状態: " + s + "）。もう一度 ▶ を押してください。続くときは、ほかのアプリの音や通話を止める・音量を上げる・ページを読みなおす" + dgTail();
+    drawHead(); if (st.root && st.ctl) { rerender(); }
+    return true;
+  }
+  // §351: ?debug=1 のときだけ、▶ の診断の記録（さいごの 6 つ）を文のうしろに
+  function dgTail() {
+    if (!isDbg()) { return ""; }
+    var l = dg.filter(function (e) { return e.k === "play" || e.k === "asset"; }).slice(-6);
+    return "（診断: " + l.map(function (e) { return e.s + (e.ctx ? "/" + e.ctx : ""); }).join(" → ") + "）";
   }
   // ---------- §345 A20: トランスポート（一時停止・再開・小節の移動・タイムラインで移動）----------
   // ⏸: いまの位置（tick）を覚えて止める（予約した音・タイマー・出口を片づける。音量を 0 にするだけではない）→ ▶ でその位置から。⏹ は前と同じ（頭へ・覚えた位置も消す）
@@ -7088,6 +7123,7 @@
     view: { mode: viewMode, set: function (v) { var r = setViewMode(v); if (st.root) { rerender(); } return r; }, layout: layout, zoom: function (d) { if (d && st.root) { keepScroll(st.root); stZoom(st.root, d > 0 ? 1 : -1); } return ZOOMS[vw.zoom]; }, // 9B-21: 表示（この端末だけ）
       state: function () { return { mode: viewMode(), lay: vw.lay, zoom: ZOOMS[vw.zoom], pxb: pxb, narrow: vw.narrow, host: !!(st.root && typeof st.root.className === "string" && / ?dstu-host/.test(st.root.className)) }; }, key: function (ev) { return st.root ? stKey(ev, st.root, st.ctl) : false; }, KEY: VIEW_KEY, MIN_AUTO: STU_MIN_AUTO, MIN_PC: STU_MIN_PC, ZOOMS: ZOOMS },
     diag: { log: function () { return JSON.parse(JSON.stringify(dg)); }, clear: function () { dg.length = 0; return true; } }, // 9B-21: テスト用
+    playWait: PW, // §351: ▶ の待ちの上限（テストで短くする）
     project: project,
     reset: function () { recCancel(""); rec.open = false; rec.msg = ""; rec.result = null; st.aedit = null; recFreeFail(); if (sv.timer) { clearTimeout(sv.timer); sv.timer = null; } stopPlay(false); clearTail(); audForget(); st.undo.length = 0; st.redo.length = 0; frzFree(); st.anote = ""; st.steps = null; st.chooseAdd = false; st.confirmDel = null; st.project = null; st.sel = null; st.scroll = 0; st.msg = ""; st.view = "arr"; st.roll = null; sv.status = "demo"; sv.msg = ""; sv.note = ""; sv.at = 0; },
     // §341 9A-3: ピアノロール（テストからも呼ぶ）
