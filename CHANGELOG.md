@@ -5,10 +5,11 @@
 未実装の予定は [TODO.md](TODO.md)、仕様の詳細は [GAME_DESIGN.md](GAME_DESIGN.md) を参照。
 
 
-## [3.14] - 未公開（**公開の準備ずみ・push と公開は承認待ち**・Node・Chrome で検証・**iPhone Safari・Cubasis 3・耳では未検証**）— 🦍 A65〜A67: 本格的な自動編曲（§349・§350）
+## [3.14] - 2026-11-26 — 🦍 A65〜A67: 本格的な自動編曲（§349・§350）— 公開（Node・Chrome で検証・**iPhone Safari・Cubasis 3・耳では未検証**）
 
 ### 公開について（§350）
-- `index.html` の `?v=` を 3.14 に（25 か所）。公開は main への fast-forward（強制 push はしない）。**承認のあとで push・Pages の確かめ**
+- `index.html` の `?v=` を 3.14 に（25 か所）。公開は main への fast-forward と通常の push（強制 push はしない・2026-11-26 にユーザーの承認）
+- **実機の確かめが残っている公開版**: iPhone Safari（🪄 の画面・9 つの楽器の行）・Cubasis 3・耳はまだ
 - 保存の形は v3.13 と同じ（SCHEMA 1）。v3.13 の曲はそのまま開ける・v3.13 に戻しても曲は消えない。**ただし v3.13 で 🎸 バンドを確定すると、🪄 の設定と規則（`arr`・`ar`・`links`・作りなおしたクリップの `xgen.ar`）が消える**（v3.14 で 🪄 をもう一度で戻る）
 - 戻し方: `git revert --no-commit a7de4dc..<v3.14 の commit>` → 1 つの commit → push
 
