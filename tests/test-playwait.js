@@ -98,4 +98,43 @@ module.exports = async function () {
   run(S7, 1); var at9 = Math.floor(S7.D.playTick()); S7.T.toggle(); S7.T.toggle();
   ok(S7.D.isPlaying() && Math.abs(S7.D.player().segs[0].tick0 - at9) <= 1, "pause → ▶: continues from the same place");
   S7.D.stop();
+
+  // 10. 待ちきれずに鳴らしたあと ⏹ → あとで遅れて読みこめても、止めた曲を勝手に鳴らさない
+  // 楽器の録音
+  var SA = boot(), cbA = []; SA.W.UGMelody.loadSamples = function (pr, cb) { cbA.push(cb); };
+  SA.D.play(); await until(SA, function () { return SA.D.isPlaying(); }, 1000); var pA = SA.D.isPlaying();
+  SA.D.stop(); SA.D.diag.clear();
+  cbA.forEach(function (f) { if (typeof f === "function") { f(); } });
+  await SA.env.wait(SA.PW.smp + 1100); // XM().load の自分の時間切れ（smp ＋ 1 秒）も過ぎる
+  ok(pA && cbA.length > 0 && !SA.D.isPlaying() && steps(SA).length === 0, "samples answer late (after the timeout and ⏹): the stopped song does not start by itself", [pA, cbA.length, steps(SA)]);
+  // マスターのリミッター
+  var SB = boot([4, 4]), pB = SB.D.project(), resB = null;
+  if (!pB.master) { pB.master = { vol: 80, rev: 0, dly: 0, fx: { items: [] } }; } if (!pB.master.fx) { pB.master.fx = { items: [] }; }
+  SB.M.fxSet(pB.master, "lim", "on", true);
+  SB.ac.audioWorklet = { addModule: function () { return new Promise(function (r) { resB = r; }); } }; SB.W.AudioWorkletNode = function () { throw new Error("no"); };
+  SB.D.play(); await until(SB, function () { return SB.D.isPlaying(); }, 1000); var pBp = SB.D.isPlaying();
+  SB.D.stop(); SB.D.diag.clear(); if (resB) { resB(); } await SB.env.wait(30);
+  ok(pBp && !!resB && !SB.D.isPlaying() && steps(SB).length === 0, "limiter worklet answers late (after the timeout and ⏹): the stopped song does not start by itself", [pBp, !!resB, steps(SB)]);
+  // 音声の素材
+  var SC = boot([12, 8]), pC = SC.D.project(), tC = SC.M.newTrack(pC, "音声", SC.M.audioInstrument());
+  SC.M.addAudioClip(pC, tC.id, 0, { id: "a_late", sec: 2 }, "声");
+  var audC = SC.D.audio.state(); audC.st.a_late = "loading";
+  SC.D.play(); await until(SC, function () { return SC.D.isPlaying(); }, 1000); var pCp = SC.D.isPlaying();
+  SC.D.stop(); SC.D.diag.clear();
+  var wC = (audC.wait.a_late || []).slice(); audC.wait.a_late = []; audC.st.a_late = "ready"; wC.forEach(function (f) { f(); }); await SC.env.wait(30);
+  ok(pCp && wC.length > 0 && !SC.D.isPlaying() && steps(SC).length === 0, "audio assets answer late (after the timeout and ⏹): the stopped song does not start by itself", [pCp, wC.length, steps(SC)]);
+
+  // 11. 画面の診断は ?debug=1 のときだけ・中身は段階の名前と音の状態だけ（曲名・トラック名・素材の id・エラーの文は出さない）
+  var TAIL = /（診断: [A-Za-z]+(\/[a-z]+)?( → [A-Za-z]+(\/[a-z]+)?)*）$/;
+  var SN = boot(); SN.W.UGMelody.loadSamples = function () {}; SN.D.play(); await until(SN, function () { return SN.D.isPlaying(); }, 1000);
+  var mN = SN.D.state().msg; SN.D.stop();
+  ok(/代わりの音/.test(mN) && !/診断/.test(mN), "normal URL: the reason is shown without the diagnosis", mN);
+  var SD = boot(); SD.W.location = { search: "?debug=1" }; SD.W.UGMelody.loadSamples = function () {};
+  SD.D.project().name = "ひみつの曲"; SD.D.play(); await until(SD, function () { return SD.D.isPlaying(); }, 1000);
+  var mD = SD.D.state().msg; SD.D.stop();
+  ok(TAIL.test(mD) && /waitSmp\/running → smpTimeout/.test(mD) && mD.indexOf("ひみつ") < 0, "?debug=1: the timeout message ends with the diagnosis (step names and sound state only)", mD);
+  var SE = boot([12, 8]); SE.W.location = { search: "?debug=1" }; SE.D.project().name = "ひみつの曲";
+  SE.ac.state = "interrupted"; SE.ac.resume = function () { return new Promise(function () {}); }; SE.D.diag.clear(); SE.D.play();
+  await until(SE, function () { return !SE.D.isPlaying(); }, 1500); var mE = SE.D.state().msg;
+  ok(TAIL.test(mE) && /stall\/interrupted/.test(mE) && mE.indexOf("ひみつ") < 0, "?debug=1: the stall message ends with the diagnosis", mE);
 };
