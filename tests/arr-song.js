@@ -2,7 +2,32 @@
 "use strict";
 var H = require("./harness");
 function J(o) { return JSON.stringify(o); }
-// o: { meter: [12, 8] | [4, 4] …, bars, secs: [[名前, 小節]…], melody: true, chords: [...] }
+// o: { meter: [12, 8] | [4, 4] …, bars, secs: [[名前, 小節]…], melody: true | "a69" | false, chords: [...] }
+// §353 A69 の基準のメロディ（4 拍子・12/8 と 4/4 で同じ形）: [小節, 拍, 細かい位置（8 分）, 長さ（8 分）, 高さ]
+//   Aメロ ＝ 8 分の連続（密集）・小節とコードをまたぐ音・1 拍以上の休符・長くのばす音／Bメロ ＝ 少ない音と長い休符・レガート（重なる 2 音）／サビ ＝ 密集・重音・コードをまたぐ長い音・2 小節ごとの 1 拍の休符
+function a69Notes(tpb, U) {
+  var E = 480, out = [], b, k, run = [67, 69, 71, 72, 74, 72, 71, 69, 67, 69, 71, 74];
+  function at(bar, beat, sub) { return bar * tpb + beat * U + sub * E; }
+  function put(bar, beat, sub, len, m) { out.push([at(bar, beat, sub), len, m, 0.72]); }
+  var spb = U / E; // 1 拍の 8 分の数（12/8 ＝ 3・4/4 ＝ 2）
+  for (k = 0; k < 4 * spb; k++) { put(0, 0, k, E, run[k % run.length]); } // 1 小節目: 8 分の連続
+  for (k = 0; k < 3 * spb; k++) { put(1, 0, k, E, run[(k + 3) % run.length]); } // 2 小節目: 3 拍ぶん
+  put(1, 3, 0, 2 * U, 76); // 2 小節目の 4 拍目から 2 拍 ＝ 3 小節目（コード F）へまたぐ
+  for (k = 0; k < 2 * spb; k++) { put(2, 2, k, E, run[(k + 5) % run.length]); } // 3 小節目: 1〜2 拍目は休符・3〜4 拍目に 8 分
+  put(3, 0, 0, 3 * U, 72); // 4 小節目: 3 拍のばす・4 拍目は休符
+  put(4, 0, 0, U, 72); put(4, 1, 0, U, 74); // Bメロ: 2 拍・あと 2 拍の休符
+  put(5, 0, 0, 2 * U, 76); // 2 拍のばす・あと 2 拍の休符
+  put(6, 0, 0, U + E, 74); put(6, 1, 0, U, 72); // レガート（前の音が次の頭に 8 分重なる）
+  put(7, 0, 0, U, 71); // 8 小節目: 1 拍・あと 3 拍の休符（サビの前）
+  for (b = 8; b < 16; b++) { // サビ: 2 小節で 1 句（後ろの小節の 4 拍目は休符）
+    var first = (b - 8) % 2 === 0, top = b >= 12 ? 79 : 77;
+    if (first) { for (k = 0; k < 4 * spb; k++) { put(b, 0, k, E, [72, 74, 76, 77, top, 76][k % 6]); } put(b, 0, 0, U, 64); } // 頭は重音（下に 3 度・6 度）
+    else if (b === 11) { for (k = 0; k < 2 * spb; k++) { put(b, 0, k, E, [76, 74, 72, 74][k % 4]); } put(b, 2, 0, 3 * U, 76); } // 12 小節目の 3 拍目から 3 拍 ＝ 13 小節目へまたぐ
+    else if (b === 12) { for (k = 0; k < 2 * spb; k++) { put(b, 1, k, E, [77, 76, 74, 72][k % 4]); } } // 13 小節目: のびた音のあと
+    else { for (k = 0; k < 3 * spb; k++) { put(b, 0, k, E, [74, 72, 71, 72, 74, 76][k % 6]); } } // 3 拍・4 拍目は休符
+  }
+  return out.sort(function (x, y) { return x[0] - y[0] || x[2] - y[2]; });
+}
 function boot(o) {
   o = o || {};
   var env = H.load(), W = env.window, D = W.UGDaw, A = W.UGArcade, M = W.UGDawModel, X = W.UGXmas, Y = W.UGDawPlay, B = W.UGBand, R = H.makeEl("div");
@@ -10,7 +35,10 @@ function boot(o) {
   var host = D.xmas.host, mt = o.meter || [12, 8], bars = o.bars || 16, prog = o.chords || ["I", "vi", "IV", "V"], i;
   var p = M.newProject({ name: "A65", bpm: 120, now: 65 });
   p.tempo.meters = [{ tick: 0, num: mt[0], den: mt[1] }];
-  if (o.melody !== false) {
+  if (o.melody === "a69") { // §353 A69: 16 小節の歌メロ（クリップは 1 つ）
+    var m69 = M.newTrack(p, "歌メロ", M.synthInstrument("pad")), tp69 = M.ticksPerBar({ num: mt[0], den: mt[1] }), U69 = mt[1] === 8 && mt[0] % 3 === 0 ? 1440 : Math.round(3840 / mt[1]);
+    M.newMidiClip(p, m69, 0, tp69 * bars, a69Notes(tp69, U69), "歌メロ");
+  } else if (o.melody !== false) {
     var mel = M.newTrack(p, "メロディ", M.synthInstrument("pad")), tpb = M.ticksPerBar({ num: mt[0], den: mt[1] });
     M.newMidiClip(p, mel, 0, tpb * 4, [[0, 960, 72, 0.7], [960, 960, 74, 0.7], [tpb, 960, 76, 0.7], [tpb * 2, 1920, 72, 0.7]], "メロディ");
   }
@@ -83,4 +111,4 @@ function m12(S) {
 }
 function density(S, pid) { var bars = Math.max(1, S.M.tickToBar(S.p(), S.M.songEndTick(S.p()) - 1).bar); return onsets(S.notesOf(pid)).length / bars; }
 function range(S, pid) { var ns = S.notesOf(pid), lo = 127, hi = 0; ns.forEach(function (n) { lo = Math.min(lo, n[2]); hi = Math.max(hi, n[2]); }); return ns.length ? [lo, hi] : null; }
-module.exports = { boot: boot, J: J, kickBass: kickBass, together: together, meanPitch: meanPitch, voiceMove: voiceMove, maxLeap: maxLeap, m12: m12, density: density, range: range, onsets: onsets };
+module.exports = { a69Notes: a69Notes, boot: boot, J: J, kickBass: kickBass, together: together, meanPitch: meanPitch, voiceMove: voiceMove, maxLeap: maxLeap, m12: m12, density: density, range: range, onsets: onsets };

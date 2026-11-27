@@ -58,7 +58,7 @@
   // ---------- 設定（曲に覚える p.ext.band）----------
   function defCfg() { var c = { v: 1, parts: { drums: { on: true, pat: "", dens: 1 }, bass: { on: true, pat: "", dens: 1 }, piano: { on: true, pat: "", dens: 1 }, gtr: { on: true, pat: "", dens: 1 }, uke: { on: false, pat: "", dens: 1 } }, secs: {}, fill: true, seed: 1 }; PARTS.forEach(function (P) { if (P.x) { c.parts[P.id] = { on: false, pat: "", dens: 1 }; } }); return c; }
   // §349 A65: おまかせ編曲の規則（楽器ごと・セクションごと）。小さな JSON だけ（決まったキー・数・文字）
-  var AR_KEYS = { st: "s", cx: "n", role: "s", col: "n", rs: "n", gap: "n", kb: "n", ap: "s", gp: "n", br: "n", end: "n", rg: "s", mr: "a", tw: "n", lg: "n" };
+  var AR_KEYS = { st: "s", cx: "n", role: "s", col: "n", rs: "n", gap: "n", kb: "n", ap: "s", gp: "n", br: "n", end: "n", rg: "s", mr: "a", tw: "n", lg: "n", ml: "n", mt: "s", rp: "n" }; // §353 A69: ml・mt・rp ＝ 歌メロ連動
   function cleanAr(o) {
     if (!o || typeof o !== "object") { return null; }
     var out = {}, k, n = 0;
@@ -221,7 +221,7 @@
   function genXm(p, blk, P, e, rs, seed, snd, ar) {
     var XX = X(), ci = chordInfo(p), chs = blk.chords.slice(), bars = blk.bars, met = blk.meter, gv = XX.songGroove(p);
     if (met.num === 12 && met.den === 8) { chs = []; blk.chords.forEach(function (c0) { chs.push(c0, c0); }); bars = blk.bars * 2; met = { num: 6, den: 8 }; } // A9-2 と同じ: 6/8 のパターン 2 小節ぶん
-    var r = XX.genPart({ pat: rs.pat, dens: e.dens, range: ar && ar.rg ? ar.rg : "mid", key: ci.key, kmode: ci.kmode, chords: chs, bars: bars, meter: met, type: blk.type, seed: seed, snd: snd, sv: e.sv, nofill: false, end: blk.end, gv: met.den === 4 ? gv : 0, ar: ar || undefined, m12: blk.meter.num === 12 && blk.meter.den === 8 });
+    var r = XX.genPart({ pat: rs.pat, dens: e.dens, range: ar && ar.rg ? ar.rg : "mid", key: ci.key, kmode: ci.kmode, chords: chs, bars: bars, meter: met, type: blk.type, seed: seed, snd: snd, sv: e.sv, nofill: false, end: blk.end, gv: met.den === 4 ? gv : 0, ar: ar || undefined, m12: blk.meter.num === 12 && blk.meter.den === 8, p: p, at: blk.a }); // §353 A69: p・at ＝ 歌メロ連動で主旋律を読む（保存しない）
     if (!r.ok) { return r; }
     if (r.notes.length > 4000) { return { ok: false, why: "音符が 4000 をこえます" }; }
     return { ok: true, notes: r.notes, r: r, gv: met.den === 4 ? gv : 0 };

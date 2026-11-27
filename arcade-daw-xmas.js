@@ -1646,7 +1646,7 @@
     if (tw) { gChs = []; sp.chords.forEach(function (c0) { gChs.push(c0, c0); }); gBars = sp.bars * 2; gMet = { num: 6, den: 8 }; }
     if (!tw && P.m.indexOf(meterKey(sp.meter.num, sp.meter.den)) < 0) { return { ok: false, why: "「" + P.name + "」は " + P.m.join("・") + " の曲で使えます（この所は " + sp.meter.num + "/" + sp.meter.den + "）" }; }
     var sv = Number(o.sv) > 0 ? Number(o.sv) : (Number(x.sv) > 0 ? Number(x.sv) : 1), seed = Math.round(Number(o.seed)) || x.seed || 1;
-    var r = genPart({ pat: pt, dens: dens, range: range, key: sp.key, kmode: sp.kmode, chords: gChs, bars: gBars, meter: gMet, type: sp.type, seed: seed, snd: trackSnd(t), sv: sv, nofill: x.nofill, end: endOf(c), gv: Number(x.gv) || 0, ar: x.ar || undefined, m12: tw }); // §349: 規則 xgen.ar も同じ
+    var r = genPart({ pat: pt, dens: dens, range: range, key: sp.key, kmode: sp.kmode, chords: gChs, bars: gBars, meter: gMet, type: sp.type, seed: seed, snd: trackSnd(t), sv: sv, nofill: x.nofill, end: endOf(c), gv: Number(x.gv) || 0, ar: x.ar || undefined, m12: tw, p: p, at: c.start }); // §349: 規則 xgen.ar も同じ・§353 A69: p・at（歌メロ連動）
     if (!r.ok) { return r; }
     if (r.notes.length > 4000) { return { ok: false, why: "音符が 4000 をこえます" }; }
     var st5 = clipState(c), gq5 = null;
@@ -1783,7 +1783,7 @@
     // §345 A22: 12/8 の曲の伴奏は、6/8 の作りで小節を 2 倍にして作る（A9-2 の meterPlan と同じ）→ 作りなおしも同じ作り（コードを変えないときは同じ音符）
     var chs12 = sp.chords, bars12 = sp.bars, met12 = sp.meter;
     if (met12 && met12.num === 12 && met12.den === 8) { chs12 = []; sp.chords.forEach(function (c0) { chs12.push(c0, c0); }); bars12 = sp.bars * 2; met12 = { num: 6, den: 8 }; }
-    var r = genPart({ pat: x.pat, dens: x.dens, range: x.range || "mid", key: sp.key, kmode: sp.kmode, chords: chs12, bars: bars12, meter: met12, type: sp.type, seed: x.seed, snd: trackSnd(t), sv: Number(x.sv) > 0 ? Number(x.sv) : 1, nofill: x.nofill, end: endOf(c), flat: !x.t, gv: gvOver !== undefined ? gvOver : Number(x.gv) || 0, ar: x.ar || undefined, m12: !!(sp.meter && sp.meter.num === 12 && sp.meter.den === 8) }); // §349: 規則 xgen.ar も同じ
+    var r = genPart({ pat: x.pat, dens: x.dens, range: x.range || "mid", key: sp.key, kmode: sp.kmode, chords: chs12, bars: bars12, meter: met12, type: sp.type, seed: x.seed, snd: trackSnd(t), sv: Number(x.sv) > 0 ? Number(x.sv) : 1, nofill: x.nofill, end: endOf(c), flat: !x.t, gv: gvOver !== undefined ? gvOver : Number(x.gv) || 0, ar: x.ar || undefined, m12: !!(sp.meter && sp.meter.num === 12 && sp.meter.den === 8), p: p, at: c.start }); // §349: 規則 xgen.ar も同じ・§353 A69: p・at（歌メロ連動）
     if (!r.ok) { return r; }
     if (r.notes.length > 4000) { return { ok: false, why: "音符が 4000 をこえます" }; }
     if (x.gvx && clipState(c) === "groove") { // §347 A56: ノリつき ＝ 作りなおした音符に、同じノリを 1 回だけ入れなおす

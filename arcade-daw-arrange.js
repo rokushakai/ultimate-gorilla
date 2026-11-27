@@ -1,4 +1,4 @@
-// arcade-daw-arrange.js — §349 A65 自動編曲ディレクター（🪄 おまかせ編曲）・A66 楽器どうしの連携・A67 曲全体の展開
+// arcade-daw-arrange.js — §349 A65 自動編曲ディレクター（🪄 おまかせ編曲）・A66 楽器どうしの連携・A67 曲全体の展開・§353 A69 歌メロ連動
 // 仕組み（GAME_DESIGN §349）: スタイル・雰囲気・複雑さ・主役・盛り上がり・参加する楽器から、A41 の 🎸 バンドの設定（cfg）を組む。
 // 音符を作るのは A41 の UGBand.run（見本 ＝ 写しの曲で同じ関数・確定・↶ 1 回・手直しを守る）と 🎄 の既存パターン。新しいパターンは作らない。
 // 楽器どうしの規則は、クリップの xgen.ar／band.ar に記録する（コードを変えたときの作りなおしでも同じ規則）。説明できる決まった規則だけ（AI の通信なし）。ES5。
@@ -62,6 +62,7 @@
   var CXS = [[0, "シンプル"], [1, "ふつう"], [2, "こまかい"]];
   var LEADS = [["auto", "おまかせ"], ["melody", "メロディ"], ["piano", "ピアノ"], ["gtr", "ギター"], ["uke", "ウクレレ"], ["str", "ストリングス"]];
   var ARCS = [["flat", "一定"], ["std", "標準"], ["build", "だんだん"], ["big", "大きく"]];
+  var MLS = [["off", "OFF", "いままでと同じ編曲"], ["nat", "自然", "歌を尊重して控えめに"], ["act", "積極的", "歌の隙間に応答を増やす"]]; // §353 A69 歌メロ連動の強さ
   var PLANS = [["simple", "シンプル", "少ない楽器で歌を支える"], ["std", "スタンダード", "スタイルの標準のバンド"], ["rich", "リッチ", "ストリングス・飾りを足す"]];
   // §349 A67: セクションの段階（0 ＝ 静か … 4 ＝ いちばん盛り上がる）。盛り上がりの曲線 × セクションの型。「だんだん」は 2 回目から 1 段上
   var LV = {
@@ -76,7 +77,7 @@
   function inList(list, id) { return list.some(function (x) { return x[0] === id; }); }
 
   // ---------- 選択（曲に覚える p.ext.band.arr）----------
-  function defSet() { var u = {}; PIDS.forEach(function (id) { u[id] = true; }); return { v: 1, style: "pop", mood: "bright", cx: 1, lead: "auto", arc: "std", use: u, plan: "std", dev: true, seed: 1 }; }
+  function defSet() { var u = {}; PIDS.forEach(function (id) { u[id] = true; }); return { v: 1, style: "pop", mood: "bright", cx: 1, lead: "auto", arc: "std", use: u, plan: "std", dev: true, seed: 1, ml: "off", mt: "" }; } // §353 A69: ml ＝ 歌メロ連動（初期値 OFF）・mt ＝ 主旋律のトラック（"" ＝ 自動）
   function cleanSet(o) {
     var s = defSet();
     if (!o || typeof o !== "object") { return s; }
@@ -89,6 +90,8 @@
     if (inList(PLANS, o.plan)) { s.plan = o.plan; }
     s.dev = o.dev === undefined ? true : !!o.dev;
     s.seed = Math.max(1, Math.round(clampN(o.seed, 1, 99999, 1)));
+    if (inList(MLS, o.ml)) { s.ml = o.ml; }
+    if (typeof o.mt === "string" && /^[A-Za-z0-9_:-]{1,40}$/.test(o.mt)) { s.mt = o.mt; }
     return s;
   }
 
@@ -103,6 +106,67 @@
       t.clips.forEach(function (c) { if (c.type !== "midi" || (c.ext && (c.ext.xgen || c.ext.band))) { return; } c.notes.forEach(function (q) { lo = Math.min(lo, q[2]); hi = Math.max(hi, q[2]); n++; }); });
     });
     return n ? { lo: lo, hi: hi, n: n } : null;
+  }
+  // ---------- §353 A69: 主旋律（1 つのトラック）の時間の解析 ----------
+  // 主旋律の候補になるトラック（melodyOf と同じ除外: ドラム・音声・🎸 のバンド・つなぎ・ハモリ・伴奏やバンドで作ったクリップ）
+  function melSkip(t) { var M = DM(); return t.kind !== "midi" || M.isDrum(t) || M.isAudio(t) || !!(t.ext && (t.ext.band || t.ext.linkTrack || t.ext.harm)); }
+  // トラックの音符を曲の時刻で [はじまり, 終わり, 高さ]（再生の noteEvents と同じ: offset を引く・クリップの終わりで切る）
+  function melNotes(t) {
+    var out = [];
+    t.clips.forEach(function (c) {
+      if (c.type !== "midi" || (c.ext && (c.ext.xgen || c.ext.band))) { return; }
+      var ce = c.start + c.len;
+      c.notes.forEach(function (n) { var rel = n[0] - (c.offset || 0); if (rel < 0 || rel >= c.len) { return; } var a = c.start + rel; out.push([a, n[1] > 0 ? Math.min(a + n[1], ce) : a, n[2]]); });
+    });
+    return out.sort(function (x, y) { return x[0] - y[0] || x[2] - y[2]; });
+  }
+  function melodyTracks(p) {
+    var out = [];
+    p.tracks.forEach(function (t, ti) {
+      if (melSkip(t)) { return; }
+      var ns = melNotes(t); if (!ns.length) { return; }
+      var ps = ns.map(function (n) { return n[2]; }).sort(function (a, b) { return a - b; });
+      out.push({ id: t.id, name: t.name, n: ns.length, lo: ps[0], hi: ps[ps.length - 1], med: ps[Math.floor(ps.length / 2)], ti: ti });
+    });
+    return out;
+  }
+  // 主旋律を 1 つ選ぶ（mt ＝ 選んだトラック・無ければ自動）→ { id, name, auto, n（候補の数）, lo, hi, med } | null。複数のトラックを混ぜない
+  var MEL_NAME = /メロ|歌|ボーカル|ヴォーカル|melody|vocal|lead/i;
+  function melodyPick(p, mt) {
+    var L = melodyTracks(p), pick = null;
+    if (!L.length) { return null; }
+    if (mt) { pick = L.filter(function (z) { return z.id === mt; })[0] || null; }
+    var auto = !pick;
+    if (!pick) { var nm = L.filter(function (z) { return MEL_NAME.test(z.name || ""); }); pick = (nm.length ? nm : L).slice().sort(function (a, b) { return b.med - a.med || a.ti - b.ti; })[0]; }
+    var o = copy(pick); o.auto = auto; o.n = L.length; return o;
+  }
+  // 時間の解析 → { id, notes, on（発音）, busy（鳴っている区間 ＝ 重なり・つながる音はまとめる）, gaps（休符）, lo, hi, med, beat, long, end, secs }
+  function melodyMap(p, tid) {
+    var M = DM(), t = null, i;
+    for (i = 0; i < p.tracks.length; i++) { if (p.tracks[i].id === tid) { t = p.tracks[i]; } }
+    if (!t || melSkip(t)) { return null; }
+    var ns = melNotes(t); if (!ns.length) { return null; }
+    var busy = [], on = [], lo = 127, hi = 0, long = 0;
+    ns.forEach(function (n) {
+      var l = busy[busy.length - 1]; if (l && n[0] <= l[1]) { l[1] = Math.max(l[1], n[1]); } else { busy.push([n[0], n[1]]); }
+      if (on.indexOf(n[0]) < 0) { on.push(n[0]); }
+      lo = Math.min(lo, n[2]); hi = Math.max(hi, n[2]);
+      if (n[1] - n[0] >= unitOf(M.meterAt(p, n[0]))) { long++; }
+    });
+    var end = Math.max(M.songEndTick(p), busy[busy.length - 1][1]), gaps = [], cur = 0;
+    busy.forEach(function (z) { if (z[0] > cur) { gaps.push([cur, z[0]]); } cur = Math.max(cur, z[1]); });
+    if (end > cur) { gaps.push([cur, end]); }
+    var ps = ns.map(function (n) { return n[2]; }).sort(function (a, b) { return a - b; });
+    var L = M.sectionsOf(p), parts = L.length ? L.map(function (z) { return { id: z.id, name: z.name, tick: z.tick, len: z.len }; }) : [{ id: "", name: "曲全体", tick: 0, len: end }];
+    var secs = parts.map(function (z) {
+      var a = z.tick, b = z.tick + z.len, u = unitOf(M.meterAt(p, a)), n = 0, cov = 0, slo = 127, shi = 0;
+      on.forEach(function (x) { if (x >= a && x < b) { n++; } });
+      busy.forEach(function (q) { cov += Math.max(0, Math.min(b, q[1]) - Math.max(a, q[0])); });
+      ns.forEach(function (q) { if (q[0] >= a && q[0] < b) { slo = Math.min(slo, q[2]); shi = Math.max(shi, q[2]); } });
+      var dens = Math.round(n / Math.max(1, z.len / u) * 100) / 100, cover = Math.round(cov / Math.max(1, z.len) * 100) / 100;
+      return { id: z.id, name: z.name, tick: a, len: z.len, beat: u, dens: dens, cover: cover, lo: n ? slo : null, hi: n ? shi : null, busy: dens >= 1 && cover >= 0.6 };
+    });
+    return { id: t.id, name: t.name, notes: ns, on: on, busy: busy, gaps: gaps, lo: lo, hi: hi, med: ps[Math.floor(ps.length / 2)], beat: unitOf(M.meterAt(p, 0)), long: long, end: end, secs: secs };
   }
   function strumKind(pat) { var P = PL(); return P && P.patOf ? P.patOf(pat)[2] : "s"; } // "s" ストローク・"a" アルペジオ
 
@@ -160,9 +224,47 @@
     PIDS.forEach(function (id) { if (!roles[id] && cfg.parts[id] && cfg.parts[id].on) { roles[id] = has(extras, id) ? "飾り・ハーモニー（" + lbl(MOODS, s.mood) + "）" : "伴奏"; } });
     // §349 A67: 曲全体の展開（A42 のセクションの表 ＋ 境目ごとのつなぎ）
     var outline = develop(p, cfg, s, S, lvs, on, lead, lastOnly, k0);
+    var mk = s.ml !== "off" ? melodyPick(p, s.mt) : null, mm = mk ? melodyMap(p, mk.id) : null; // §353 A69: 歌メロ連動（主旋律の MIDI が無い ＝ OFF と同じ）
+    if (mm) { melAdjust(cfg, s, mm, on, k0, roles); }
     cfg.arr = s;
     var tracksNow = p.tracks.length, newT = on.filter(function (id) { return !Bn.bandTrack(p, id); }).length;
-    return { ok: true, cfg: cfg, set: s, style: S, parts: on, extras: extras, lastOnly: lastOnly, roles: roles, lead: lead, tracks: tracksNow + newT, desc: descOf(s, S, on, extras, lead), outline: outline };
+    return { ok: true, cfg: cfg, set: s, style: S, parts: on, extras: extras, lastOnly: lastOnly, roles: roles, lead: lead, tracks: tracksNow + newT, desc: descOf(s, S, on, extras, lead), outline: outline, mel: mm ? { id: mm.id, name: mm.name, auto: mk.auto, n: mk.n, secs: mm.secs.map(function (z) { return { name: z.name, busy: z.busy }; }) } : null };
+  }
+  // §353 A69: 歌メロに合わせる（ベースとドラムは変えない）。密集のセクション ＝ ギター・ウクレレを 1 段少なく・ピアノは長い和音・ストリングスは長い音・ハープは密度 0
+  //   飾り（ベル・ハープ）＝ 歌が鳴っている所の音を外す（post）・応答（rp）＝ 休符に短いフレーズ（自然 ＝ ベル／ハープ・積極的 ＝ ベル → ハープ → ピアノ）
+  function melAdjust(cfg, s, mm, on, k0, roles) {
+    var act = s.ml === "act";
+    mm.secs.forEach(function (z) {
+      if (!z.busy) { return; }
+      var sc = null;
+      if (z.id) { sc = cfg.secs[z.id] || (cfg.secs[z.id] = { sv: 1, p: {} }); }
+      on.forEach(function (id) {
+        var base = cfg.parts[id], q = sc ? (sc.p[id] || null) : null;
+        if (q && q.d === -1) { return; }
+        function Q() { if (!sc) { return null; } return q || (q = sc.p[id] = { d: null, pat: "", sv: null }); }
+        var cur = q && q.d !== null && q.d >= 0 ? q.d : base.dens, pat = q && q.pat ? q.pat : base.pat;
+        function setD(d) { if (sc) { Q().d = d; } else { base.dens = d; } }
+        function setP(pt) { if (sc) { Q().pat = pt; } else { base.pat = pt; } }
+        if (has(STRUMS, id) && cur >= 1) { setD(cur - 1); }
+        else if (id === "piano" && s.lead !== "piano" && !(LONG.indexOf(pat) >= 0 && cur === 0)) { setP(LONG_OF[k0]); setD(0); if (sc) { var x = Q(); x.x = x.x || {}; x.x.lg = 1; } else if (cfg.ar.piano) { cfg.ar.piano.lg = 1; } }
+        else if (id === "str") { if (pat === "stringsHalf") { setP("stringsLong"); } if (q && q.x && q.x.rg === "high") { delete q.x.rg; if (!Object.keys(q.x).length) { delete q.x; } } } // 計測: サビのストリングスを高くすると歌の高さに重なる（A67 の rg high を、密集のセクションだけ外す）
+        else if (id === "harp" && cur >= 1) { setD(0); }
+      });
+    });
+    var dec = ["bell", "harp"].filter(function (id) { return cfg.ar[id]; });
+    dec.forEach(function (id) { cfg.ar[id].ml = 1; cfg.ar[id].mt = mm.id; roles[id] = (roles[id] || "伴奏") + "・歌の隙間だけ"; });
+    if (cfg.ar.bell) { cfg.ar.bell.mr = [mm.lo, mm.hi]; } // ベルは選んだ主旋律の上（A66 の規則）
+    // 応答する楽器: セクションごとに 1 つ（そのセクションで鳴っている ベル → ハープ →（積極的）ピアノ）・セクションが無い曲は曲全体で 1 つ
+    var order = dec.concat(act && cfg.ar.piano ? ["piano"] : []), lv = act ? 2 : 1, used = {};
+    function onIn(sc, id) { var q = sc && sc.p[id]; return !(q && q.d === -1); }
+    var L = mm.secs.filter(function (z) { return !!z.id; });
+    if (!L.length) { if (order[0]) { cfg.ar[order[0]].rp = lv; cfg.ar[order[0]].mt = mm.id; used[order[0]] = 1; } }
+    L.forEach(function (z) {
+      var sc = cfg.secs[z.id] || (cfg.secs[z.id] = { sv: 1, p: {} }), rp = order.filter(function (id) { return onIn(sc, id); })[0];
+      if (!rp) { return; }
+      var q = sc.p[rp] || (sc.p[rp] = { d: null, pat: "", sv: null }); q.x = q.x || {}; q.x.rp = lv; q.x.mt = mm.id; used[rp] = 1;
+    });
+    Object.keys(used).forEach(function (id) { roles[id] = (roles[id] || "伴奏") + "・歌の休符で応答"; });
   }
   function secLevels(L, arc) {
     var XX = X(), occ = {}, T = LV[arc] || LV.std;
@@ -277,8 +379,48 @@
     if (o.m12 && ar.tw) { twelve(r, o, bt, P); }
     if (ar.gap && !r.drum) { gaps(r, o, bt); }
     if (ar.br && !r.drum && !o.end) { cutTail(r.notes, L - Math.round(Number(ar.br)) * unitOf(o.meter)); } // §349 A67: ブレイク
+    if ((ar.ml || ar.rp) && !r.drum && o.p && typeof o.at === "number") { melo(r, o, bt, L); } // §353 A69: 歌メロ連動（そのときの曲の主旋律）
     r.notes.sort(byT);
     return r;
+  }
+  // §353 A69: 歌メロ連動。ml ＝ 歌が鳴っている所に始まる音を消し、休符の音は次の歌の 120 tick 前で終える・rp ＝ 休符に応答のフレーズ（1 ＝ 自然・2 ＝ 積極的）
+  //   r.notes はブロックの頭（o.at）からの tick（12/8 は 6/8 × 2 の形でも tick は同じ）。主旋律は o.p（そのときの曲・影の曲）から読む
+  function melo(r, o, bt, L) {
+    var ar = o.ar, pk = melodyPick(o.p, ar.mt || ""), mm = pk ? melodyMap(o.p, pk.id) : null;
+    if (!mm) { return; }
+    var a0 = o.at, on = mm.on.map(function (t) { return t - a0; }), busy = mm.busy.map(function (z) { return [z[0] - a0, z[1] - a0]; }).filter(function (z) { return z[1] > 0 && z[0] < L; });
+    function nextOn(t) { var i; for (i = 0; i < on.length; i++) { if (on[i] > t) { return on[i]; } } return null; }
+    function inBusy(t) { return busy.some(function (z) { return t >= z[0] - 30 && t < z[1]; }); }
+    if (ar.ml) {
+      r.notes = r.notes.filter(function (n) {
+        if (inBusy(n[0])) { return false; }
+        var nx = nextOn(n[0]); if (nx === null) { return true; }
+        var lim = nx - 120 - n[0]; if (lim < 120) { return false; }
+        if (n[1] > lim) { n[1] = lim; }
+        return true;
+      });
+    }
+    if (ar.rp) { answer(r, o, mm, bt, L); }
+  }
+  // 応答のフレーズ: 歌と歌のあいだの休符（自然 ＝ 2 拍以上・2 音まで／積極的 ＝ 1 拍以上・3 音まで）・8 分（入らなければ 16 分）・その小節のコードの構成音・次の歌の 240 tick 前に終える
+  function answer(r, o, mm, bt, L) {
+    var lv = Number(o.ar.rp) >= 2 ? 2 : 1, u = unitOf(o.meter), minG = lv >= 2 ? u : 2 * u, maxN = lv >= 2 ? 3 : 2, a0 = o.at, first = mm.busy[0][1], XX = X();
+    mm.gaps.forEach(function (g, gi) {
+      if (g[0] < first || g[1] >= mm.end || g[1] - g[0] < minG) { return; } // 歌の前（イントロ）・最後の歌のあと（アウトロ）は応答しない
+      var g0 = g[0] - a0, g1 = g[1] - a0;
+      if (g0 < 0 || g0 >= L) { return; } // その休符が始まるブロックだけ
+      if (r.notes.filter(function (n) { return n[0] >= g0 && n[0] < g1; }).length >= 2) { return; } // もう飾りが鳴っている（多くしない）
+      var lim = Math.min(g1 - 240, L), E = 480, s = Math.ceil(g0 / E) * E, cnt = Math.min(maxN, Math.floor((lim - s) / E));
+      if (cnt < 2) { E = 240; s = Math.ceil(g0 / E) * E; cnt = Math.min(maxN, Math.floor((lim - s) / E)); }
+      if (cnt < 2) { return; }
+      var bi = Math.min(o.bars - 1, Math.floor(s / bt)), ch = XX.chordOf(o.key, o.chords[bi]), prev = null;
+      mm.notes.forEach(function (n) { if (n[0] < g[0] && (!prev || n[0] >= prev[0])) { prev = n; } });
+      var lo = o.ar.mr ? o.ar.mr[1] + 3 : Math.max(55, Math.min(84, (prev ? prev[2] : mm.med) - 7)), T = [], k;
+      for (k = 0; k < 12; k++) { if (ch.pcs.indexOf((lo + k) % 12) >= 0) { T.push(lo + k); } }
+      if (T.length < 2) { return; }
+      var up = (Number(o.seed) + gi) % 2 === 0, seq = up ? T.slice(0, cnt) : T.slice(0, cnt).reverse(), vel = lv >= 2 ? 0.62 : 0.55;
+      for (k = 0; k < cnt; k++) { var t = s + k * E, len = k === cnt - 1 ? Math.min(2 * E - 40, lim - t) : E - 40; if (len >= 60) { r.notes.push([t, len, seq[k % seq.length], vel]); } }
+    });
   }
   // v3.14（§349 A66 の直し）: 長い和音 ＝ 小節の頭（12/8 は 6/8 × 2 で作るので 2 小節ごと）とコードの変わり目だけ鳴らし、次の発音の手前までのばす
   function holdLong(r, o, bt, L) {
@@ -458,6 +600,7 @@
     if (c.sig && c.sig !== songSig(p)) { var had = Object.keys(c.cache).length > 0; cmpDrop(h); if (had) { c.msg = "曲が変わったので、見本をすてました（A・B・C を押すと、いまの曲で作りなおします）"; } } // §352 A68
     x += '<p class="small">スタイルと曲のイメージを選ぶと、楽器ごとの役割（だれが刻む・だれが和音をのばす・飾り）を決めて、曲のコード（🎼）から MIDI のアレンジを作ります。どれもふつうの MIDI（あとで直せる）。A・B・C で聴き比べ → ✅ この編曲にする（↶ 1 回で戻る）。</p>';
     x += cmpHtml(h, p); // §352 A68: いちばん上に
+    x += melHtml(p, s); // §353 A69: 歌メロ連動（聴き比べのすぐ下）
     x += row("スタイル", STYLES.map(function (S) { var ok = cls.every(function (c) { return has(S.meters, c); }); return chip("style:" + S.id, S.icon + " " + esc(S.name) + (ok ? "" : "<small>（この拍子は×）</small>"), s.style === S.id); }).join(""));
     x += row("雰囲気", MOODS.map(function (m) { return chip("mood:" + m[0], m[1], s.mood === m[0]); }).join(""));
     x += row("複雑さ", CXS.map(function (m) { return chip("cx:" + m[0], m[1], s.cx === m[0]); }).join(""));
@@ -476,6 +619,17 @@
     if (ui.msg) { x += '<div class="daw-msg dxm-msg">' + ui.msg + '</div>'; }
     return x + '</div>';
   }
+  // §353 A69: 歌メロ連動の行・主旋律のトラック（自動／選ぶ）
+  function melHtml(p, s) {
+    var x = row("歌メロ連動", MLS.map(function (m) { return chip("ml:" + m[0], m[1], s.ml === m[0]); }).join("") + '<small class="dxa-mlh">' + esc(lbl3(MLS, s.ml)) + '</small>');
+    if (s.ml === "off") { return x; }
+    var L = melodyTracks(p), pk = melodyPick(p, s.mt);
+    if (!pk) { return x + '<div class="daw-msg dxa-mlmsg">&#x2139;&#xFE0F; 主旋律の MIDI がないので、いつもの編曲（OFF と同じ）になります（歌声の録音は使いません）</div>'; }
+    var auto = "自動: " + esc(pk.auto ? pk.name : (melodyPick(p, "") || {}).name || "") + (L.length > 1 ? "（候補 " + L.length + "）" : "");
+    x += row("主旋律", chip("mt:auto", auto, pk.auto) + (L.length > 1 ? L.map(function (z) { return chip("mt:" + z.id, "&#x1F3B5; " + esc(z.name), !pk.auto && pk.id === z.id); }).join("") : ""));
+    return x;
+  }
+  function lbl3(list, id) { var i; for (i = 0; i < list.length; i++) { if (list[i][0] === id) { return list[i][2]; } } return ""; }
   function changed(h) { ui.list = null; ui.pick = ""; var b = BD() && BD().ui(); if (b) { b.plan = null; } cmpDrop(h); } // §352 A68: 設定が変わったら聴き比べの見本もすてる
   function act(h, v) {
     var p = h.project(), s = setOf(p), m;
@@ -492,6 +646,9 @@
     else if ((m = /^arc:(\w+)$/.exec(v)) && inList(ARCS, m[1])) { s.arc = m[1]; changed(h); }
     else if ((m = /^use:(\w+)$/.exec(v)) && has(PIDS, m[1])) { s.use[m[1]] = !s.use[m[1]]; changed(h); }
     else if (v === "dev") { s.dev = !s.dev; changed(h); }
+    else if ((m = /^ml:(\w+)$/.exec(v)) && inList(MLS, m[1])) { s.ml = m[1]; changed(h); } // §353 A69
+    else if (v === "mt:auto") { s.mt = ""; changed(h); }
+    else if ((m = /^mt:(.+)$/.exec(v)) && melodyTracks(p).some(function (z) { return z.id === m[1]; })) { s.mt = m[1]; changed(h); }
     else if (v === "seed") { s.seed = s.seed % 99999 + 1; changed(h); }
     else if ((m = /^pick:(\w+)$/.exec(v)) && inList(PLANS, m[1])) {
       var s2 = copy(s); s2.plan = m[1];
@@ -512,6 +669,7 @@
 
   window.UGArr = {
     VERSION: 1, STYLES: STYLES, MOODS: MOODS, CXS: CXS, LEADS: LEADS, ARCS: ARCS, PLANS: PLANS, PIDS: PIDS, EXTRAS: EXTRAS, LONG: LONG, LONG_OF: LONG_OF,
+    MLS: MLS, melodyTracks: melodyTracks, melodyPick: melodyPick, melodyMap: melodyMap, // §353 A69
     mcls: mcls, style: style, defSet: defSet, cleanSet: cleanSet, melodyOf: melodyOf, design: design, proposals: proposals, plan: plan, apply: apply,
     colorChords: colorChords, post: post, postStrum: postStrum,
     ui: function () { return ui; }, html: html, act: act, bind: bind,
