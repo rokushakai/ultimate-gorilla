@@ -508,7 +508,7 @@
     x += '<p class="small dxm-note">試聴は範囲の頭から ' + HEAR_BARS + ' 小節まで（曲は変えません）。確定は 1 回の ↶ で戻せます。🎼 コードを変えると、作ったままのバンドのクリップはついてきます（手で直したものは元のまま）。</p>';
     return x + '</div>';
   }
-  function stopHear(h) { if (ui.hear) { var t = ui.hear.tok; ui.hear = null; if (h && h.hearing && h.hearing(t) && h.stopSong) { h.stopSong(); } } }
+  function stopHear(h) { if (ui.hear) { var t = ui.hear.tok; ui.hear = null; if (h && h.hearing && h.hearing(t) && h.stopSong) { h.stopSong(); } } if (h && window.UGArr && window.UGArr.cmpStop) { window.UGArr.cmpStop(h); } } // §352 A68: 🪄 の聴き比べも止める
   function hear(h, which) {
     var p = h.project(), M = DM();
     if (ui.hear && ui.hear.which === which && h.hearing(ui.hear.tok)) { stopHear(h); return true; }

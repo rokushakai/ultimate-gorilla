@@ -362,13 +362,102 @@
   }
 
   // ---------- 画面（🎸 バンドのタブの「🪄 おまかせ編曲」）----------
-  var ui = { set: null, setP: "", pick: "", list: null, msg: "" };
-  function setOf(p) { if (!ui.set || ui.setP !== p.id) { ui.set = cleanSet(p.ext && p.ext.band && p.ext.band.arr); ui.setP = p.id; ui.pick = ""; ui.list = null; ui.msg = ""; } return ui.set; }
+  var ui = { set: null, setP: "", pick: "", list: null, msg: "", cmp: null };
+  function setOf(p) { if (!ui.set || ui.setP !== p.id) { ui.set = cleanSet(p.ext && p.ext.band && p.ext.band.arr); ui.setP = p.id; ui.pick = ""; ui.list = null; ui.msg = ""; ui.cmp = null; } return ui.set; }
+
+  // ---------- §352 A68: 3 つの案を同じ位置から聴き比べる（A シンプル・B スタンダード・C リッチ）----------
+  // 見本は押した案だけをその場で作る（UGBand.plan の影の曲）・設定や曲が変わったらすてる・保存しない（画面の中だけ）
+  var CMP_L = { simple: "A", std: "B", rich: "C" }, CMP_BARS = 8, CMP_MAX = 16, RNG_ALL = { kind: "all", secs: [], bar: 1, bars: 8 };
+  function cmpOf() { return ui.cmp || (ui.cmp = { which: "", last: "", at: "head", tok: null, cache: {}, sig: "", from: 0, msg: "" }); }
+  function hashStr(t) { var a = 5381, b = 52711, i, c; for (i = 0; i < t.length; i++) { c = t.charCodeAt(i); a = ((a << 5) + a) ^ c; b = ((b << 5) + b + c) | 0; } return (a >>> 0).toString(36) + (b >>> 0).toString(36) + ":" + t.length; }
+  function songSig(p) { return hashStr(JSON.stringify({ t: p.tracks, m: p.markers || [], tp: p.tempo, e: p.ext || {} })); } // 曲の中身の指紋（コード・BPM・拍子・セクション・トラック）
+  function cmpName(id) { return CMP_L[id] + " " + lbl(PLANS, id); }
+  function warn(t) { return "&#x26A0;&#xFE0F; " + esc(t); }
+  function cmpState(h) {
+    var c = cmpOf(), s = "stop";
+    if (c.tok && h) { if (h.hearing && h.hearing(c.tok)) { s = "play"; } else if (h.hearWait && h.hearWait(c.tok)) { s = "wait"; } }
+    return { st: s, which: s === "stop" ? "" : c.which, last: c.last, at: c.at, from: c.from };
+  }
+  function cmpStop(h) { var c = cmpOf(); if (c.tok && h && ((h.hearing && h.hearing(c.tok)) || (h.hearWait && h.hearWait(c.tok)))) { h.stopSong(); } c.tok = null; c.which = ""; }
+  function cmpDrop(h) { var c = cmpOf(); cmpStop(h); c.cache = {}; c.last = ""; c.sig = ""; }
+  function cmpWin(p, at) {
+    var M = DM(), L = M.sectionsOf(p), sec = null, i, a, b;
+    for (i = 0; i < L.length; i++) { if (L[i].id === at) { sec = L[i]; } }
+    if (sec) { a = sec.tick; b = Math.min(sec.tick + sec.len, M.barToTick(p, M.tickToBar(p, sec.tick).bar - 1 + CMP_MAX)); }
+    else { a = 0; b = M.barToTick(p, CMP_BARS); }
+    b = Math.min(b, M.songEndTick(p)); if (b <= a) { b = M.barToTick(p, M.tickToBar(p, a).bar); }
+    return { a: a, b: b, sec: sec };
+  }
+  // 押した案を鳴らす（鳴っていれば、いま鳴っている小節の頭から）。同じ案が鳴っていれば止める
+  function cmpPlay(h, plan, fresh) {
+    var p = h.project(), c = cmpOf(), s = setOf(p), M = DM(), sig = songSig(p), cs = cmpState(h);
+    if (c.sig && c.sig !== sig) { cmpDrop(h); }
+    c.sig = sig;
+    if (!fresh && cs.st !== "stop" && c.which === plan) { cmpStop(h); return; }
+    var pos = !fresh && cs.st === "play" ? h.hearPos(c.tok) : -1, r = c.cache[plan];
+    if (!r) {
+      var s2 = copy(s); s2.plan = plan;
+      var d = design(p, s2);
+      if (!d.ok) { cmpStop(h); c.msg = warn(cmpName(plan) + ": " + d.why); return; }
+      r = BD().plan(p, d.cfg, copy(RNG_ALL), {}); r.design = d;
+      if (!r.ok) { cmpStop(h); c.msg = warn(cmpName(plan) + ": " + r.why); return; }
+      c.cache[plan] = r;
+    }
+    // カードの選択と 🎸 の見本・✅ 確定も、この案にそろえる（A65 の「案を選ぶ」と同じ）
+    s.plan = plan; ui.pick = plan;
+    var bu = BD().ui(); bu.cfg = r.design.cfg; bu.cfgP = p.id; bu.rng = copy(RNG_ALL); bu.force = false; bu.msg = ""; bu.plan = r; bu.hear = null;
+    var w = cmpWin(p, c.at), from = w.a;
+    if (pos >= w.a && pos < w.b) { from = Math.max(w.a, M.barToTick(p, M.tickToBar(p, Math.floor(pos)).bar - 1)); }
+    var tok = { watch: true, cmp: plan };
+    c.tok = tok; c.which = plan; c.last = plan; c.from = from;
+    if (!h.hear || !h.hear(r.shadow, w.a, w.b, tok, { from: from, loop: true })) { c.tok = null; c.which = ""; c.msg = warn("鳴らせませんでした" + (h.msg && h.msg() ? "（" + h.msg() + "）" : "")); }
+  }
+  function cmpAt(h, at) {
+    var p = h.project(), c = cmpOf(), ok = at === "head" || DM().sectionsOf(p).some(function (z) { return z.id === at; }), cs = cmpState(h);
+    if (!ok) { return; }
+    c.at = at;
+    if (cs.st !== "stop") { var w0 = c.which; cmpStop(h); cmpPlay(h, w0, true); } // 鳴っていれば、その位置から同じ案を鳴らしなおす
+  }
+  function cmpApply(h) {
+    var p = h.project(), c = cmpOf(), plan = c.last, r = plan ? c.cache[plan] : null;
+    cmpStop(h); if (BD().stopHear) { BD().stopHear(h); }
+    if (!r) { c.msg = warn("先に A・B・C のどれかを聴いてください"); h.render(); return; }
+    if (c.sig !== songSig(p)) { cmpDrop(h); c.msg = warn("曲が変わったので、見本をすてました。もう一度 A・B・C で聴いてから決めてください"); h.render(); return; }
+    var s = setOf(p), snap = h.snapAll ? h.snapAll() : h.snap(), ra = BD().apply(p, r.design.cfg, copy(RNG_ALL), {});
+    if (!ra.ok) { if (h.restore && !h.snapAll) { h.restore(snap); } c.msg = warn(ra.why); h.render(); return; }
+    if (!(ra.count("new") + ra.count("regen")) && !ra.count("del") && !ra.links) { c.msg = warn("作れるものがありませんでした"); h.render(); return; }
+    s.plan = plan; ui.pick = plan;
+    var bu = BD().ui(); bu.plan = null;
+    c.cache = {}; c.sig = ""; c.which = ""; c.tok = null;
+    var note = "✅ " + cmpName(plan) + " にしました（作る " + ra.count("new") + "・作りなおす " + ra.count("regen") + "・消す " + ra.count("del") + "・残す " + ra.count("keep") + "）。↶ 1 回で戻せます";
+    c.msg = esc(note) + ' <button class="modal-btn dxm-b" data-xa="cmpUndo">&#x21B6; 戻す</button>';
+    h.commit(snap, note);
+  }
+  function cmpHtml(h, p) {
+    var c = cmpOf(), cs = cmpState(h), M = DM(), L = M.sectionsOf(p), x = '<div class="dxa-cmp" role="group" aria-label="聴き比べ">';
+    x += '<div class="dxa-ch"><b>&#x1F3A7; 聴き比べ</b> <span class="small">A・B・C をタップ ＝ その案を同じ所から鳴らす（曲はまだ変えません）</span></div>';
+    x += '<div class="dxa-at"><span class="small">位置</span>' + chip("cmpAt:head", "頭から", c.at === "head") + L.map(function (z) { return chip("cmpAt:" + z.id, esc(z.name), c.at === z.id); }).join("") + '</div>';
+    x += '<div class="dxa-abc">' + PLANS.map(function (P) {
+      var id = P[0], on = cs.which === id, last = c.last === id;
+      return '<button class="modal-btn dxa-cb' + (on ? ' daw-on' : '') + (last && !on ? ' dxa-last' : '') + '" data-xa="cmp:' + id + '" aria-pressed="' + (on ? 'true' : 'false') + '"><span class="dxa-cl">' + CMP_L[id] + '</span><span class="dxa-cn">' + esc(P[1]) + '</span><small>' + (on ? (cs.st === "wait" ? "&#x23F3; 読み込み中" : "&#x25B6;&#xFE0F; 再生中") : (last ? "選んだ案" : "タップで聴く")) + '</small></button>';
+    }).join("") + '</div>';
+    var w = cmpWin(p, c.at), place = w.sec ? esc(w.sec.name) : "頭から";
+    var stx = cs.st === "play" ? "&#x25B6;&#xFE0F; 再生中: " + esc(cmpName(cs.which)) + "（" + place + "・" + M.tickToBar(p, c.from).bar + " 小節目から・くり返し）"
+      : (cs.st === "wait" ? "&#x23F3; 読み込み中: " + esc(cmpName(cs.which)) + "…（読みこめたら鳴りはじめます）" : "&#x23F9;&#xFE0F; 停止中" + (c.last ? "（選んだ案: " + esc(cmpName(c.last)) + "）" : ""));
+    x += '<div class="dxa-cst dxa-c-' + cs.st + '" role="status" aria-live="polite">' + stx + '</div>';
+    var hm = c.tok && h.msg ? h.msg() : "";
+    if (hm) { x += '<div class="daw-msg dxa-cmsg">&#x26A0;&#xFE0F; ' + hm + '</div>'; } // §351 の文（代わりの音・リミッターなし・音を出せない状態で止めた）
+    if (c.msg) { x += '<div class="daw-msg dxm-msg">' + c.msg + '</div>'; }
+    x += '<div class="dxa-cgo"><button class="modal-btn dxm-b" data-xa="cmpStop"' + (cs.st === "stop" ? ' disabled' : '') + '>&#x23F9;&#xFE0F; 止める</button><button class="modal-btn dxm-b dxb-apply" data-xa="cmpApply"' + (c.last && c.cache[c.last] ? '' : ' disabled') + '>&#x2705; この編曲にする' + (c.last ? '（' + esc(cmpName(c.last)) + '）' : '') + '</button></div>';
+    return x + '</div>';
+  }
   function chip(v, label, on, dis) { return '<button class="dxm-chip' + (on ? " on" : "") + '" data-xa="' + esc(v) + '"' + (on ? ' aria-pressed="true"' : '') + (dis ? ' disabled' : '') + '>' + label + '</button>'; }
   function row(title, inner) { return '<div class="dxm-opt dxa-row"><span>' + title + '</span>' + inner + '</div>'; }
   function html(h) {
-    var p = h.project(), s = setOf(p), cls = meterClasses(p), x = '<div class="dxa">';
-    x += '<p class="small">スタイルと曲のイメージを選ぶと、楽器ごとの役割（だれが刻む・だれが和音をのばす・飾り）を決めて、曲のコード（🎼）から MIDI のアレンジを作ります。どれもふつうの MIDI（あとで直せる）。案を選ぶ → 見本 → 試聴 → ✅ 確定（↶ 1 回で戻る）。</p>';
+    var p = h.project(), s = setOf(p), cls = meterClasses(p), x = '<div class="dxa">', c = cmpOf();
+    if (c.sig && c.sig !== songSig(p)) { var had = Object.keys(c.cache).length > 0; cmpDrop(h); if (had) { c.msg = "曲が変わったので、見本をすてました（A・B・C を押すと、いまの曲で作りなおします）"; } } // §352 A68
+    x += '<p class="small">スタイルと曲のイメージを選ぶと、楽器ごとの役割（だれが刻む・だれが和音をのばす・飾り）を決めて、曲のコード（🎼）から MIDI のアレンジを作ります。どれもふつうの MIDI（あとで直せる）。A・B・C で聴き比べ → ✅ この編曲にする（↶ 1 回で戻る）。</p>';
+    x += cmpHtml(h, p); // §352 A68: いちばん上に
     x += row("スタイル", STYLES.map(function (S) { var ok = cls.every(function (c) { return has(S.meters, c); }); return chip("style:" + S.id, S.icon + " " + esc(S.name) + (ok ? "" : "<small>（この拍子は×）</small>"), s.style === S.id); }).join(""));
     x += row("雰囲気", MOODS.map(function (m) { return chip("mood:" + m[0], m[1], s.mood === m[0]); }).join(""));
     x += row("複雑さ", CXS.map(function (m) { return chip("cx:" + m[0], m[1], s.cx === m[0]); }).join(""));
@@ -387,18 +476,23 @@
     if (ui.msg) { x += '<div class="daw-msg dxm-msg">' + ui.msg + '</div>'; }
     return x + '</div>';
   }
-  function changed() { ui.list = null; ui.pick = ""; var b = BD() && BD().ui(); if (b) { b.plan = null; } }
+  function changed(h) { ui.list = null; ui.pick = ""; var b = BD() && BD().ui(); if (b) { b.plan = null; } cmpDrop(h); } // §352 A68: 設定が変わったら聴き比べの見本もすてる
   function act(h, v) {
     var p = h.project(), s = setOf(p), m;
-    ui.msg = "";
-    if ((m = /^style:(\w+)$/.exec(v)) && style(m[1])) { s.style = m[1]; changed(); }
-    else if ((m = /^mood:(\w+)$/.exec(v)) && inList(MOODS, m[1])) { s.mood = m[1]; changed(); }
-    else if ((m = /^cx:([0-2])$/.exec(v))) { s.cx = Number(m[1]); changed(); }
-    else if ((m = /^lead:(\w+)$/.exec(v)) && inList(LEADS, m[1])) { s.lead = m[1]; changed(); }
-    else if ((m = /^arc:(\w+)$/.exec(v)) && inList(ARCS, m[1])) { s.arc = m[1]; changed(); }
-    else if ((m = /^use:(\w+)$/.exec(v)) && has(PIDS, m[1])) { s.use[m[1]] = !s.use[m[1]]; changed(); }
-    else if (v === "dev") { s.dev = !s.dev; changed(); }
-    else if (v === "seed") { s.seed = s.seed % 99999 + 1; changed(); }
+    ui.msg = ""; cmpOf().msg = "";
+    if ((m = /^cmp:(\w+)$/.exec(v)) && inList(PLANS, m[1])) { cmpPlay(h, m[1]); } // §352 A68
+    else if (v === "cmpStop") { cmpStop(h); }
+    else if ((m = /^cmpAt:(.+)$/.exec(v))) { cmpAt(h, m[1]); }
+    else if (v === "cmpApply") { cmpApply(h); return true; }
+    else if (v === "cmpUndo") { cmpStop(h); BD().act(h, "undo"); return true; }
+    else if ((m = /^style:(\w+)$/.exec(v)) && style(m[1])) { s.style = m[1]; changed(h); }
+    else if ((m = /^mood:(\w+)$/.exec(v)) && inList(MOODS, m[1])) { s.mood = m[1]; changed(h); }
+    else if ((m = /^cx:([0-2])$/.exec(v))) { s.cx = Number(m[1]); changed(h); }
+    else if ((m = /^lead:(\w+)$/.exec(v)) && inList(LEADS, m[1])) { s.lead = m[1]; changed(h); }
+    else if ((m = /^arc:(\w+)$/.exec(v)) && inList(ARCS, m[1])) { s.arc = m[1]; changed(h); }
+    else if ((m = /^use:(\w+)$/.exec(v)) && has(PIDS, m[1])) { s.use[m[1]] = !s.use[m[1]]; changed(h); }
+    else if (v === "dev") { s.dev = !s.dev; changed(h); }
+    else if (v === "seed") { s.seed = s.seed % 99999 + 1; changed(h); }
     else if ((m = /^pick:(\w+)$/.exec(v)) && inList(PLANS, m[1])) {
       var s2 = copy(s); s2.plan = m[1];
       var d = design(p, s2), b = BD().ui();
@@ -420,6 +514,7 @@
     VERSION: 1, STYLES: STYLES, MOODS: MOODS, CXS: CXS, LEADS: LEADS, ARCS: ARCS, PLANS: PLANS, PIDS: PIDS, EXTRAS: EXTRAS, LONG: LONG, LONG_OF: LONG_OF,
     mcls: mcls, style: style, defSet: defSet, cleanSet: cleanSet, melodyOf: melodyOf, design: design, proposals: proposals, plan: plan, apply: apply,
     colorChords: colorChords, post: post, postStrum: postStrum,
-    ui: function () { return ui; }, html: html, act: act, bind: bind
+    ui: function () { return ui; }, html: html, act: act, bind: bind,
+    CMP_L: CMP_L, cmpState: cmpState, cmpStop: cmpStop // §352 A68
   };
 })();

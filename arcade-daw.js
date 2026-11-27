@@ -760,6 +760,7 @@
     if (PLY() && PLY().busy() && opts.tag !== PLY().busy()) { st.msg = "&#x1FA95; 弾いて録っているあいだは ▶ を使えません（「止めて置く」か「やめる」で止めてから）"; return false; } /* §346 A35 */
     var lmFresh = !pl; // 9B-17: 止まっていたなら新しく測る（再生中の鳴らしなおし・ジャンプは続ける）
     stopPlay(true);
+    if (typeof aud === "object" && aud) { aud.playTag = opts.tag || null; } // §352 A68: どの試聴が読みこみを待っているか（hearWait）
     st.msg = "";
     try { ac = UG && UG.audioInit ? UG.audioInit() : null; } catch (e) { ac = null; }
     if (!ac || !p || !M) {
@@ -826,7 +827,7 @@
     var miss = audMissing(p, clip);
     if (miss) { st.msg = "素材がない音声のクリップ " + miss + " 個は鳴りません（クリップを選んで「🔗 素材を選びなおす」）"; }
     if (opts.note) { st.msg = opts.note + dgTail(); } // §351: 待ちきれずに鳴らした理由
-    pl.wd = opts.rec || opts.tag ? 0 : perfNow(); pl.wd0 = pl.wd; // §351: 音の時計が動いているかを見る（録音・弾いて録るの伴奏は見ない）
+    pl.wd = opts.rec || (opts.tag && !opts.tag.watch) ? 0 : perfNow(); pl.wd0 = pl.wd; // §351: 音の時計が動いているかを見る（録音・弾いて録るの伴奏は見ない・§352 A68: 聴き比べ〔tag.watch〕は見る）
     return true;
   }
   // §351: 待ちの上限。tok の待ちがまだ続いていたら、理由を記録して go()（鳴らす）。⏹・別の ▶ で待ちが変わっていたら何もしない
@@ -842,7 +843,7 @@
     var s = pl.ac.state, now = perfNow();
     if (!s || s === "running") { pl.wd = now; return false; }
     if (now - pl.wd < PW.stall) { return false; }
-    var t = Math.max(0, Math.floor(playTick())), cl = !!pl.clip;
+    var t = Math.max(0, Math.floor(playTick())), cl = !!pl.clip || !!pl.tag; // §352 A68: 影の曲の試聴も、曲の ▶ の位置を変えない
     dgLog("play", { s: "stall", ctx: s, at: t, ms: Math.round(now - pl.wd) });
     stopPlay(true);
     if (!cl) { st.cue = t; st.pos = t; st.paused = t > 0; } // クリップだけの再生は、曲の ▶ の位置を変えない
@@ -2405,8 +2406,10 @@
     redo: function () { ops.redo(); }, // §345 A27
     playing: function () { return !!pl; },
     stopSong: function () { stopPlay(false); },
-    hear: function (shadow, a, b, tok) { return startPlay({ from: a, a: a, b: b, loop: false, shadow: shadow, tag: tok }); }, // §347 A41: 🎸 バンドの試聴（影の曲・曲は変えない）
+    hear: function (shadow, a, b, tok, o) { o = o || {}; return startPlay({ from: o.from !== undefined ? o.from : a, a: a, b: b, loop: !!o.loop, shadow: shadow, tag: tok }); }, // §347 A41: 🎸 バンドの試聴（影の曲・曲は変えない）・§352 A68: o ＝ { from, loop }
     hearing: function (tok) { return !!(pl && tok && pl.tag === tok); },
+    hearWait: function (tok) { return !!(tok && !pl && aud.playTok && aud.playTag === tok); }, // §352 A68: その試聴が読みこみを待っている
+    hearPos: function (tok) { return pl && tok && pl.tag === tok ? playTick() : -1; }, // §352 A68: 鳴っている位置（tick）
     msg: function () { return st.msg || ""; },
     selTrack: function () { var s0 = st.sel; if (!s0) { return ""; } if (s0.kind === "track") { return s0.id; } if (s0.kind === "clip") { var f = DM().findClip(project(), s0.id); return f ? f.track.id : ""; } return ""; },
     newSong: function (np) { np.id = DM().newProjectId(); switchTo(np, "dirty"); saveNow(); st.view = "xmas"; rerender(); },

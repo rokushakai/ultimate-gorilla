@@ -2197,6 +2197,23 @@ button.daw-pos[data-act="goBar"] { min-width: 64px; min-height: 36px; background
 .dxa .dxa-card .dxa-ic { font-size: 18px; letter-spacing: 2px; }
 .dxa .dxa-card.daw-on { box-shadow: inset 0 0 0 4px #06d6a0; background: #e9fff8; }
 .dxa-roles { margin: 4px 0; padding-left: 18px; }
+/* §352 A68: 🎧 聴き比べ（A/B/C ＝ 3 列の大きなボタン・鳴っている案は緑・選んだ案は黄の枠） */
+.dxa-cmp { margin: 6px 0 10px; padding: 8px; border: 1px solid #3a4a63; border-radius: 10px; background: #101b2d; }
+.dxa-ch { margin-bottom: 4px; }
+.dxa-at { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 6px; }
+.dxa-at > span { margin-right: 2px; }
+.dxa-abc { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.dxa .dxa-cb { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-height: 64px; padding: 6px 2px; touch-action: manipulation; }
+.dxa .dxa-cb .dxa-cl { font-size: 24px; font-weight: bold; line-height: 1; }
+.dxa .dxa-cb .dxa-cn { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.dxa .dxa-cb small { font-weight: normal; font-size: 11px; }
+.dxa .dxa-cb.daw-on { background: #06d6a0; color: #10202e; box-shadow: 0 0 0 3px #06d6a0; }
+.dxa .dxa-cb.dxa-last { box-shadow: inset 0 0 0 3px #ffd166; }
+.dxa-cst { margin: 6px 0 4px; font-weight: bold; }
+.dxa-c-play { color: #06d6a0; }
+.dxa-c-wait { color: #ffd166; }
+.dxa-cgo { display: flex; flex-wrap: wrap; gap: 6px; }
+.dxa-cgo .dxb-apply { flex: 1 1 180px; }
 /* §347 A43: 📐 自分の演奏をパターンにする */
 .dpl-my .dpl-myname { min-height: 34px; font-size: 14px; width: 12em; max-width: 100%; }
 .dpl-mylist { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
