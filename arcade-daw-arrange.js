@@ -411,15 +411,22 @@
       if (g0 < 0 || g0 >= L) { return; } // その休符が始まるブロックだけ
       if (r.notes.filter(function (n) { return n[0] >= g0 && n[0] < g1; }).length >= 2) { return; } // もう飾りが鳴っている（多くしない）
       var lim = Math.min(g1 - 240, L), E = 480, s = Math.ceil(g0 / E) * E, cnt = Math.min(maxN, Math.floor((lim - s) / E));
-      if (cnt < 2) { E = 240; s = Math.ceil(g0 / E) * E; cnt = Math.min(maxN, Math.floor((lim - s) / E)); }
+      if (cnt < 2) { E = 240; s = Math.ceil(g0 / E) * E; cnt = Math.min(2, Math.floor((lim - s) / E)); } // v3.16: 16 分になる短い休符は 2 音まで（詰めこまない）
       if (cnt < 2) { return; }
-      var bi = Math.min(o.bars - 1, Math.floor(s / bt)), ch = XX.chordOf(o.key, o.chords[bi]), prev = null;
+      var prev = null;
       mm.notes.forEach(function (n) { if (n[0] < g[0] && (!prev || n[0] >= prev[0])) { prev = n; } });
-      var lo = o.ar.mr ? o.ar.mr[1] + 3 : Math.max(55, Math.min(84, (prev ? prev[2] : mm.med) - 7)), T = [], k;
-      for (k = 0; k < 12; k++) { if (ch.pcs.indexOf((lo + k) % 12) >= 0) { T.push(lo + k); } }
-      if (T.length < 2) { return; }
-      var up = (Number(o.seed) + gi) % 2 === 0, seq = up ? T.slice(0, cnt) : T.slice(0, cnt).reverse(), vel = lv >= 2 ? 0.62 : 0.55;
-      for (k = 0; k < cnt; k++) { var t = s + k * E, len = k === cnt - 1 ? Math.min(2 * E - 40, lim - t) : E - 40; if (len >= 60) { r.notes.push([t, len, seq[k % seq.length], vel]); } }
+      var lo = o.ar.mr ? o.ar.mr[1] + 3 : Math.max(55, Math.min(84, (prev ? prev[2] : mm.med) - 7)), k;
+      function barOf(t) { return Math.max(0, Math.min(o.bars - 1, Math.floor(t / bt))); }
+      function tones(bi) { var ch = XX.chordOf(o.key, o.chords[bi]), T = [], j; for (j = 0; j < 12; j++) { if (ch.pcs.indexOf((lo + j) % 12) >= 0) { T.push(lo + j); } } return T; }
+      if (tones(barOf(s)).length < 2) { return; }
+      var up = (Number(o.seed) + gi) % 2 === 0, vel = lv >= 2 ? 0.62 : 0.55;
+      for (k = 0; k < cnt; k++) {
+        var t = s + k * E, len = k === cnt - 1 ? Math.min(2 * E - 40, lim - t) : E - 40, bi = barOf(t), T = tones(bi); // v3.16: 音ごとに、その小節のコードの構成音（休符がコードの変わり目をまたぐとき）
+        if (T.length < 2) { continue; }
+        var m = up ? T[k % T.length] : T[(cnt - 1 - k) % T.length], nb = (bi + 1) * bt;
+        if (t + len > nb && bi + 1 < o.bars && o.chords[bi + 1] !== o.chords[bi] && XX.chordOf(o.key, o.chords[bi + 1]).pcs.indexOf(m % 12) < 0) { len = nb - t - 40; } // 次のコードに無い音は小節線の手前で終える
+        if (len >= 60) { r.notes.push([t, len, m, vel]); }
+      }
     });
   }
   // v3.14（§349 A66 の直し）: 長い和音 ＝ 小節の頭（12/8 は 6/8 × 2 で作るので 2 小節ごと）とコードの変わり目だけ鳴らし、次の発音の手前までのばす

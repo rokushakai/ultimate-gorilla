@@ -180,4 +180,56 @@ module.exports = async function () {
   U = S7d.U; S7d.act("ml:nat"); var x7d = S7d.html();
   ok(/data-xa="mt:auto"/.test(x7d) && x7d.indexOf('data-xa="mt:' + hm7.id + '"') >= 0 && /候補 2/.test(x7d), "two candidates: 自動 and each track can be chosen");
   S7d.act("mt:" + hm7.id); ok(U.ui().set.mt === hm7.id, "choosing a track sets mt");
+
+  // ---------- 8. 音楽の安全（v3.16 の監査）: 応答の音だけを取り出す（post を包んで、rp なしと比べる・テストだけ）----------
+  function answersOf(Sx, set) {
+    var A = Sx.W.UGArr, orig = A.post, out = [];
+    A.post = function (r, o) {
+      var ar = o && o.ar;
+      if (!ar || !ar.rp || r.drum) { return orig(r, o); }
+      var o2 = {}, k; for (k in o) { if (o.hasOwnProperty(k)) { o2[k] = o[k]; } } o2.ar = JSON.parse(J(ar)); delete o2.ar.rp;
+      var r2 = JSON.parse(J(r)); orig(r2, o2); var res = orig(r, o), have = {};
+      r2.notes.forEach(function (n) { var q = n[0] + ":" + n[1] + ":" + n[2]; have[q] = (have[q] || 0) + 1; });
+      r.notes.forEach(function (n) { var q = n[0] + ":" + n[1] + ":" + n[2]; if (have[q]) { have[q]--; } else { out.push([o.at + n[0], n[1], n[2], o.snd]); } });
+      return res;
+    };
+    var r = Sx.U.plan(Sx.p(), set); A.post = orig;
+    return { ans: out, shadow: r.ok ? r.shadow : null };
+  }
+  var CH8 = { I: [0, 4, 7], vi: [9, 0, 4], IV: [5, 9, 0], V: [7, 11, 2] };
+  // 歌が小節の途中から戻る（休符が小節線 ＝ コードの変わり目をまたぐ）: 2 小節ごとに「頭から off 拍歌う → 休符 → 次の小節の res 拍目から歌う」
+  function crossSong(meter, off, res) {
+    var Sx = S0.boot({ meter: meter, melody: false }), tpb = Sx.M.ticksPerBar({ num: meter[0], den: meter[1] }), u = meter[0] % 3 === 0 && meter[1] === 8 ? 1440 : 960, ns = [], b, k;
+    for (b = 0; b < 16; b += 2) {
+      for (k = 0; k < off * (u / 480); k++) { ns.push([b * tpb + k * 480, 480, [72, 74, 76, 77][k % 4], 0.72]); }
+      for (k = 0; k < 2 * (u / 480); k++) { ns.push([(b + 1) * tpb + res * u + k * 480, 480, [76, 74, 72, 71][k % 4], 0.72]); }
+    }
+    var t = Sx.M.newTrack(Sx.p(), "歌メロ", Sx.M.synthInstrument("pad")); Sx.M.newMidiClip(Sx.p(), t, 0, tpb * 16, ns, "歌メロ");
+    Sx.tpb = tpb; return Sx;
+  }
+  var badX = [], nX = 0, lateX = [];
+  [[[4, 4], 3, 1], [[4, 4], 3.5, 1], [[4, 4], 2.5, 0.5], [[3, 4], 2, 1], [[12, 8], 3, 1]].forEach(function (c) {
+    ["nat", "act"].forEach(function (ml) {
+      var Sx = crossSong(c[0], c[1], c[2]), r8 = answersOf(Sx, mix(BASE, { style: "ballad", ml: ml })), mel8 = C.melNotes(r8.shadow);
+      r8.ans.forEach(function (n) {
+        nX++; var b0 = Math.floor(n[0] / Sx.tpb), b1 = Math.floor((n[0] + n[1] - 1) / Sx.tpb), b, pc = ((n[2] % 12) + 12) % 12;
+        for (b = b0; b <= b1; b++) { if (CH8[r8.shadow.ext.xmChords[String(b)]].indexOf(pc) < 0) { badX.push([c[0].join("/"), ml, n[0], n[2], r8.shadow.ext.xmChords[String(b)]]); } }
+        var nx = mel8.filter(function (q) { return q[0] > n[0]; })[0]; if (nx && nx[0] - (n[0] + n[1]) < 240) { lateX.push([n[0], n[1], nx[0]]); }
+      });
+    });
+  });
+  ok(nX > 0 && badX.length === 0, "a rest over a chord change (the melody comes back inside the next bar): every answer note is a chord tone of each bar it sounds in", [nX, badX.slice(0, 4)]);
+  ok(lateX.length === 0, "…and every answer ends at least 240 ticks before the next sung note", lateX.slice(0, 4));
+  var S8 = boot({ meter: [4, 4], melody: "a69" }), r84 = answersOf(S8, mix(BASE, { style: "ballad", ml: "act" })), mel84 = C.melNotes(r84.shadow), end84 = S8.M.barToTick(r84.shadow, 16);
+  var short84 = C.gapsOf(C.busyOf(mel84), end84).filter(function (g) { return g[0] > 0 && g[1] - g[0] >= 960 && g[1] - g[0] < 1920; }), crowd = [];
+  short84.forEach(function (g) { var a = r84.ans.filter(function (n) { return n[0] >= g[0] && n[0] < g[1]; }); if (a.length > 2) { crowd.push([g, a.length]); } });
+  ok(short84.length >= 3 && r84.ans.some(function (n) { return short84.some(function (g) { return n[0] >= g[0] && n[0] < g[1]; }); }) && crowd.length === 0, "4/4 積極的: a 1-beat rest gets at most 2 answer notes (16ths do not fill the whole rest)", [short84.length, crowd]);
+  var longs = mel84.filter(function (n) { return n[1] - n[0] >= 960; }), allDec = r84.ans.concat(C.notesOf(r84.shadow, "bell")).concat(C.notesOf(r84.shadow, "harp"));
+  ok(longs.length >= 3 && !allDec.some(function (n) { return longs.some(function (q) { return n[0] >= q[0] - 30 && n[0] < q[1]; }); }), "no answer or bell/harp note starts while a long sung note is held", longs.length);
+  var bellA = r84.ans.filter(function (n) { return n[3] === "xm-glock"; }), mhi = Math.max.apply(null, mel84.map(function (n) { return n[2]; }));
+  ok(bellA.length > 0 && bellA.every(function (n) { return n[2] > mhi && n[2] <= mhi + 15; }), "bell answers sit above the melody's top note, within about an octave of it", [mhi, bellA.map(function (n) { return n[2]; })]);
+  var S8c = boot(), r8c = answersOf(S8c, mix(BASE, { ml: "act" })), harpA = r8c.ans.filter(function (n) { return n[3] === "xm-harp"; });
+  ok(harpA.length > 0 && harpA.every(function (n) { return n[2] >= 55 && n[2] <= 84; }), "harp answers stay in the harp's middle range (55–84)", harpA.map(function (n) { return n[2]; }));
+  var dOf = function (ml) { var d = U.design(S8c.p(), mix(BASE, { ml: ml })), o = {}; Object.keys(d.cfg.secs).forEach(function (id) { o[id] = d.cfg.secs[id].sv; }); return J(o); };
+  ok(dOf("nat") === dOf("off") && dOf("act") === dOf("off"), "the section strength (A67 level: the chorus is louder) is the same as OFF");
 };
