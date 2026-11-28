@@ -2199,6 +2199,10 @@ button.daw-pos[data-act="goBar"] { min-width: 64px; min-height: 36px; background
 .dxa-roles { margin: 4px 0; padding-left: 18px; }
 /* §354 A70: 🎶 仕上げ のセクションの役割（小さな説明・折り返す） */
 .dxa-roleh { margin: 2px 0 6px; line-height: 1.45; overflow-wrap: anywhere; }
+/* §354 A71: ⭐ お気に入り編曲（一覧・保存の確認・詳しく） */
+.dxa-favbox { margin: 4px 0 8px; padding: 6px 8px; border: 1px solid #3a4a63; border-radius: 10px; background: #101b2d; }
+.dxa-favbox .dxa-roles li, .dxa-favfx { overflow-wrap: anywhere; }
+.dxa-fname { flex: 1 1 160px; min-width: 0; max-width: 100%; font-size: 16px; padding: 6px 8px; border-radius: 8px; border: 1px solid #5a6a83; background: #0b1424; color: #f1f5ff; }
 /* §352 A68: 🎧 聴き比べ（A/B/C ＝ 3 列の大きなボタン・鳴っている案は緑・選んだ案は黄の枠） */
 .dxa-cmp { margin: 6px 0 10px; padding: 8px; border: 1px solid #3a4a63; border-radius: 10px; background: #101b2d; }
 .dxa-ch { margin-bottom: 4px; }

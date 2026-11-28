@@ -108,7 +108,42 @@
     if (inList(MLS, o.ml)) { s.ml = o.ml; }
     if (typeof o.mt === "string" && /^[A-Za-z0-9_:-]{1,40}$/.test(o.mt)) { s.mt = o.mt; }
     s.mx = o.mx === 1 ? 1 : 0; // §354 A70
+    if (o.fx && typeof o.fx === "object") { var fx = cleanFx(o.fx); if (fx) { s.fx = fx; } } // §354 A71: お気に入りの手直し
     return s;
+  }
+  // §354 A71: お気に入りの手直し fx ＝ { parts: { 楽器: { on, pat, dens, snd } }, secT: { セクションの型: { sv, p: { 楽器: { d, pat, sv } } } }, gv }（決まったキー・数・文字だけ）
+  var FX_TYPES = ["intro", "A", "B", "chorus", "inter", "solo", "bridge", "drop", "last", "outro"];
+  var TY_NAME = { intro: "イントロ", A: "Aメロ", B: "Bメロ", chorus: "サビ", inter: "間奏", solo: "ソロ", bridge: "ブリッジ", drop: "落ちサビ", last: "ラストサビ", outro: "アウトロ" };
+  function fxPat(v) { return typeof v === "string" && /^((my:)?[A-Za-z0-9_-]{1,40})?$/.test(v) ? v : null; }
+  function cleanFx(o) {
+    var out = {}, k, n = 0;
+    if (o.parts && typeof o.parts === "object") {
+      PIDS.forEach(function (id) {
+        var q = o.parts[id], w = {}, c = 0, pt;
+        if (!q || typeof q !== "object") { return; }
+        if (typeof q.on === "boolean") { w.on = q.on; c++; }
+        if ((pt = fxPat(q.pat)) !== null) { w.pat = pt; c++; }
+        if (q.dens !== undefined && q.dens !== null && isFinite(Number(q.dens))) { w.dens = Math.round(clampN(q.dens, 0, 2, 1)); c++; }
+        if (typeof q.snd === "string" && /^xm-[a-z0-9]{1,24}$/.test(q.snd)) { w.snd = q.snd; c++; }
+        if (c) { (out.parts = out.parts || {})[id] = w; n++; }
+      });
+    }
+    if (o.secT && typeof o.secT === "object") {
+      FX_TYPES.forEach(function (ty) {
+        var q = o.secT[ty], w = { p: {} }, c = 0;
+        if (!q || typeof q !== "object") { return; }
+        if (q.sv !== undefined && q.sv !== null && isFinite(Number(q.sv))) { w.sv = r3(clampN(q.sv, 0.5, 1.5, 1)); c++; }
+        if (q.p && typeof q.p === "object") {
+          PIDS.forEach(function (id) {
+            var e = q.p[id]; if (!e || typeof e !== "object") { return; }
+            w.p[id] = { d: e.d === null || e.d === undefined ? null : Math.round(clampN(e.d, -1, 2, 1)), pat: fxPat(e.pat) || "", sv: e.sv === null || e.sv === undefined ? null : r3(clampN(e.sv, 0.5, 1.5, 1)) }; c++;
+          });
+        }
+        if (c) { (out.secT = out.secT || {})[ty] = w; n++; }
+      });
+    }
+    k = Math.round(Number(o.gv)); if (k >= 1 && k <= 100) { out.gv = k; n++; }
+    return n ? out : null;
   }
 
   // ---------- 曲を見る ----------
@@ -242,6 +277,7 @@
     var outline = develop(p, cfg, s, S, lvs, on, lead, lastOnly, k0);
     var mk = s.ml !== "off" ? melodyPick(p, s.mt) : null, mm = mk ? melodyMap(p, mk.id) : null; // §353 A69: 歌メロ連動（主旋律の MIDI が無い ＝ OFF と同じ）
     if (mm) { melAdjust(cfg, s, mm, on, k0, roles, lead); }
+    if (s.fx) { applyFx(p, cfg, s.fx, roles); on = PIDS.filter(function (id) { return cfg.parts[id] && cfg.parts[id].on; }); } // §354 A71: お気に入りの手直し（この曲のセクションの型へ）
     cfg.arr = s;
     var tracksNow = p.tracks.length, newT = on.filter(function (id) { return !Bn.bandTrack(p, id); }).length;
     return { ok: true, cfg: cfg, set: s, style: S, parts: on, extras: extras, lastOnly: lastOnly, roles: roles, lead: lead, tracks: tracksNow + newT, desc: descOf(s, S, on, extras, lead), outline: outline, mel: mm ? { id: mm.id, name: mm.name, auto: mk.auto, n: mk.n, secs: mm.secs.map(function (z) { return { name: z.name, busy: z.busy }; }) } : null };
@@ -285,6 +321,52 @@
       var q = sc.p[rp] || (sc.p[rp] = { d: null, pat: "", sv: null }); q.x = q.x || {}; q.x.rp = lv; q.x.mt = mm.id; if (mx) { q.x.mx = 1; } used[rp] = 1;
     });
     Object.keys(used).forEach(function (id) { roles[id] = (roles[id] || "伴奏") + "・歌の休符で応答"; });
+  }
+  // §354 A71: お気に入りの手直しを、この曲の設定に重ねる（楽器 ＝ 全体・セクション ＝ 同じ型のセクションすべて・A67／A69／A70 の規則 x はそのまま）
+  function applyFx(p, cfg, fx, roles) {
+    var M = DM(), XX = X();
+    if (fx.parts) { Object.keys(fx.parts).forEach(function (id) { var q = cfg.parts[id], w = fx.parts[id]; if (!q) { return; } if (w.on !== undefined) { q.on = w.on; } if (w.pat !== undefined) { q.pat = w.pat; } if (w.dens !== undefined) { q.dens = w.dens; } if (w.snd) { q.snd = w.snd; } if (q.on) { roles[id] = (roles[id] || "伴奏") + "・⭐ お気に入りの手直し"; } }); }
+    if (fx.secT) {
+      M.sectionsOf(p).forEach(function (z) {
+        var w = fx.secT[XX.secTypeOfName(z.name)]; if (!w) { return; }
+        var sc = cfg.secs[z.id] || (cfg.secs[z.id] = { sv: 1, p: {} });
+        if (w.sv !== undefined) { sc.sv = w.sv; }
+        Object.keys(w.p || {}).forEach(function (id) { var cur = sc.p[id], e = w.p[id], nw = { d: e.d, pat: e.pat, sv: e.sv }; if (cur && cur.x) { nw.x = cur.x; } sc.p[id] = nw; });
+      });
+    }
+  }
+  // §354 A71: この曲の 🎸 の設定（p.ext.band）と、いまの 🪄 の設定で作った設定の差 → お気に入りの手直し（無ければ null）
+  function sameSet(a, b) { var x = copy(a), y = copy(b); delete x.fx; delete y.fx; x.mt = ""; y.mt = ""; return JSON.stringify(x) === JSON.stringify(y); }
+  function fxOf(p, s) {
+    var M = DM(), XX = X(), Bn = BD(), fx = {}, sv = p.ext && p.ext.band, gv = XX.songGroove ? XX.songGroove(p) : 0;
+    if (gv > 0 && M.meterAt(p, 0).den === 4) { fx.gv = gv; }
+    if (sv && sv.arr && sameSet(cleanSet(sv.arr), s)) {
+      var s0 = copy(s); delete s0.fx;
+      var d = design(p, s0);
+      if (d.ok) {
+        var A = Bn.cleanCfg(sv), B = Bn.cleanCfg(d.cfg), seen = {};
+        PIDS.forEach(function (id) {
+          var a = A.parts[id], b = B.parts[id], w = {}, c = 0;
+          if (!a || !b) { return; }
+          if (a.on !== b.on) { w.on = a.on; c++; }
+          if (a.pat !== b.pat) { w.pat = a.pat; c++; }
+          if (a.dens !== b.dens) { w.dens = a.dens; c++; }
+          if (a.snd && a.snd !== b.snd) { w.snd = a.snd; c++; }
+          if (c) { (fx.parts = fx.parts || {})[id] = w; }
+        });
+        M.sectionsOf(p).forEach(function (z) {
+          var ty = XX.secTypeOfName(z.name); if (seen[ty]) { return; } seen[ty] = 1; // 同じ型は最初のセクションで代表
+          var a = A.secs[z.id] || { sv: 1, p: {} }, b = B.secs[z.id] || { sv: 1, p: {} }, w = { p: {} }, c = 0;
+          if (a.sv !== b.sv) { w.sv = a.sv; c++; }
+          PIDS.forEach(function (id) {
+            var ea = a.p[id] || { d: null, pat: "", sv: null }, eb = b.p[id] || { d: null, pat: "", sv: null };
+            if (ea.d !== eb.d || ea.pat !== eb.pat || ea.sv !== eb.sv) { w.p[id] = { d: ea.d, pat: ea.pat, sv: ea.sv }; c++; }
+          });
+          if (c) { (fx.secT = fx.secT || {})[ty] = w; }
+        });
+      }
+    }
+    return cleanFx(fx);
   }
   function secLevels(L, arc) {
     var XX = X(), occ = {}, T = LV[arc] || LV.std;
@@ -567,8 +649,56 @@
   }
 
   // ---------- 画面（🎸 バンドのタブの「🪄 おまかせ編曲」）----------
-  var ui = { set: null, setP: "", pick: "", list: null, msg: "", cmp: null };
+  var ui = { set: null, setP: "", pick: "", list: null, msg: "", cmp: null, fav: null };
   function setOf(p) { if (!ui.set || ui.setP !== p.id) { ui.set = cleanSet(p.ext && p.ext.band && p.ext.band.arr); ui.setP = p.id; ui.pick = ""; ui.list = null; ui.msg = ""; ui.cmp = null; } return ui.set; }
+
+  // ---------- §354 A71: ⭐ お気に入り編曲（設定だけ・音符は入れない・この端末の localStorage・曲のセーブとは別）----------
+  //   マイテンプレート（ultimateGorillaMyTplV1 ＝ 曲と音符）には入れない: v3.16 以前はそこにある音符の無い項目を読みとばし、次の保存で消してしまうため
+  var FAV_KEY = "ultimateGorillaArrFavV1", FAV_MAX = 30, FAV_ONE = 20000, FAV_ALL = 300000;
+  function favList() { var o = null; try { o = JSON.parse(window.localStorage.getItem(FAV_KEY) || "null"); } catch (e) { o = null; } return o && o.v === 1 && Object.prototype.toString.call(o.items) === "[object Array]" ? o.items.filter(function (x) { return x && typeof x.id === "string" && typeof x.name === "string" && x.set && typeof x.set === "object"; }) : []; }
+  function favPut(items) {
+    var t = JSON.stringify({ v: 1, items: items });
+    if (t.length > FAV_ALL) { return { ok: false, why: "お気に入りは ぜんぶで " + FAV_ALL + " 文字までです（古いものを消してください）" }; }
+    try { window.localStorage.setItem(FAV_KEY, t); } catch (e) { return { ok: false, why: "この端末に保存できませんでした（容量がいっぱいかもしれません）" }; }
+    return { ok: true };
+  }
+  function favSave(item) { var l = favList(); if (l.length >= FAV_MAX) { return { ok: false, why: "お気に入りは " + FAV_MAX + " 個までです（使わないものを消してください）" }; } l.unshift(item); return favPut(l); }
+  function favDel(id) { var l = favList(), n = l.length; l = l.filter(function (x) { return x.id !== id; }); return n === l.length ? { ok: false, why: "見つかりません" } : favPut(l); }
+  function favGet(id) { var l = favList(), i; for (i = 0; i < l.length; i++) { if (l[i].id === id) { return l[i]; } } return null; }
+  // いまの曲 ＋ 🪄 の設定 → { ok, item: { v, id, name, created, set（主旋律のトラックは入れない）, fx（🎸 の手直し・グルーヴ）} }。曲は変えない
+  function favCapture(p, setIn, name) {
+    var s = cleanSet(setIn), fx = fxOf(p, s), set = copy(s); delete set.fx; set.mt = "";
+    var nm = String(name === undefined || name === null ? "" : name).replace(/[\u0000-\u001f]/g, "").substring(0, 40) || (style(s.style).name + "・" + lbl(MOODS, s.mood));
+    var it = { v: 1, id: "f" + Date.now().toString(36) + Math.floor(Math.random() * 46656).toString(36), name: nm, created: Date.now(), set: set };
+    if (fx) { it.fx = fx; }
+    if (JSON.stringify(it).length > FAV_ONE) { return { ok: false, why: "大きすぎます（" + FAV_ONE + " 文字まで）" }; }
+    return { ok: true, item: it };
+  }
+  // 確かめるための文（画面では esc する）
+  function favLines(it) {
+    var s = cleanSet(it.set), S = style(s.style), XX = X(), out = [], fx = it.fx || {};
+    function patName(id) { var Q = id && XX.pat ? XX.pat(id) : null; return id ? (Q ? Q.name : (id.indexOf("my:") === 0 ? "⭐ 自分のパターン" : id)) : "おまかせ"; }
+    out.push("スタイル: " + (S ? S.name : s.style) + "・雰囲気: " + lbl(MOODS, s.mood) + "・複雑さ: " + lbl(CXS, s.cx));
+    out.push("主役: " + lbl(LEADS, s.lead) + "・盛り上がり: " + lbl(ARCS, s.arc) + "・案: " + lbl(PLANS, s.plan));
+    out.push("楽器: " + PIDS.filter(function (id) { return s.use[id]; }).map(pname).join("・"));
+    out.push("曲の展開: " + (s.dev ? "セクションごとに展開" : "展開しない") + "・シード " + s.seed);
+    out.push("歌メロ連動: " + lbl(MLS, s.ml) + (s.ml !== "off" ? "・応答と勢い: " + (s.mx ? "🎶 再配置とサビの勢い" : "A69 のまま") + "（主旋律は自動）" : ""));
+    Object.keys(fx.parts || {}).forEach(function (id) { var w = fx.parts[id], a = []; if (w.on !== undefined) { a.push(w.on ? "入れる" : "入れない"); } if (w.pat !== undefined) { a.push("パターン " + patName(w.pat)); } if (w.dens !== undefined) { a.push("密度 " + ["すくない", "ふつう", "多い"][w.dens]); } if (w.snd) { a.push("音色 " + w.snd.replace(/^xm-/, "")); } out.push("🎸 " + pname(id) + ": " + a.join("・")); });
+    Object.keys(fx.secT || {}).forEach(function (ty) { var w = fx.secT[ty], a = []; if (w.sv !== undefined) { a.push("全体の強さ ×" + w.sv); } Object.keys(w.p || {}).forEach(function (id) { var e = w.p[id]; a.push(pname(id) + " " + (e.d === -1 ? "なし" : (e.d === null ? "全体と同じ" : "密度 " + ["すくない", "ふつう", "多い"][e.d])) + (e.pat ? "・" + patName(e.pat) : "") + (e.sv !== null ? "・強さ ×" + e.sv : "")); }); out.push("🎼 " + TY_NAME[ty] + ": " + a.join("・")); });
+    if (fx.gv) { out.push("🥁 グルーヴ " + fx.gv + "（4/4 の曲・🥁 のタブで確かめて決める）"); }
+    out.push("音符・録音は入れません。別の曲では、その曲のキー・コード・拍子・セクションで作りなおします");
+    return out;
+  }
+  function favOf() { return ui.fav || (ui.fav = { open: false, view: "", sel: "", name: "", del: "", msg: "" }); }
+  // お気に入りを 🪄 の設定にする（曲はまだ変えない・見本はすてる）
+  function favUse(h, id) {
+    var p = h.project(), it = favGet(id), f = favOf();
+    if (!it) { f.msg = "見つかりません"; return { ok: false, why: "見つかりません" }; }
+    var s = copy(it.set); s.mt = ""; if (it.fx) { s.fx = copy(it.fx); }
+    ui.set = cleanSet(s); ui.setP = p.id; changed(h);
+    f.sel = id; f.del = ""; f.msg = "⭐ 「" + it.name + "」の設定にしました（曲はまだ変えていません。A・B・C で聴いて ✅ で決めます）";
+    return { ok: true };
+  }
 
   // ---------- §352 A68: 3 つの案を同じ位置から聴き比べる（A シンプル・B スタンダード・C リッチ）----------
   // 見本は押した案だけをその場で作る（UGBand.plan の影の曲）・設定や曲が変わったらすてる・保存しない（画面の中だけ）
@@ -664,6 +794,7 @@
     x += '<p class="small">スタイルと曲のイメージを選ぶと、楽器ごとの役割（だれが刻む・だれが和音をのばす・飾り）を決めて、曲のコード（🎼）から MIDI のアレンジを作ります。どれもふつうの MIDI（あとで直せる）。A・B・C で聴き比べ → ✅ この編曲にする（↶ 1 回で戻る）。</p>';
     x += cmpHtml(h, p); // §352 A68: いちばん上に
     x += melHtml(p, s); // §353 A69: 歌メロ連動（聴き比べのすぐ下）
+    x += favHtml(p, s); // §354 A71: ⭐ お気に入り編曲
     x += row("スタイル", STYLES.map(function (S) { var ok = cls.every(function (c) { return has(S.meters, c); }); return chip("style:" + S.id, S.icon + " " + esc(S.name) + (ok ? "" : "<small>（この拍子は×）</small>"), s.style === S.id); }).join(""));
     x += row("雰囲気", MOODS.map(function (m) { return chip("mood:" + m[0], m[1], s.mood === m[0]); }).join(""));
     x += row("複雑さ", CXS.map(function (m) { return chip("cx:" + m[0], m[1], s.cx === m[0]); }).join(""));
@@ -695,11 +826,53 @@
     if (s.mx === 1) { x += '<div class="small dxa-roleh">' + ["A", "B", "chorus", "last"].map(function (id) { return '<span><b>' + esc(ROLES[id].name) + '</b> ' + esc(ROLES[id].what) + '</span>'; }).join("・") + '</div>'; }
     return x;
   }
+  // §354 A71: ⭐ お気に入り編曲（一覧・保存の確認・詳しく）
+  function favHtml(p, s) {
+    var f = favOf(), L = favList(), x = '<div class="dxa-fav">';
+    x += row("お気に入り", '<button class="modal-btn dxm-b' + (f.open ? ' daw-on' : '') + '" data-xa="favOpen" aria-expanded="' + (f.open ? 'true' : 'false') + '">&#x2B50; お気に入り編曲（' + L.length + '）</button>');
+    if (s.fx) { x += '<div class="small dxa-favfx">&#x2B50; お気に入りの手直しを使っています <button class="modal-btn dxm-b" data-xa="favFxOff">&#x2715; 外す</button></div>'; }
+    if (f.open) {
+      x += '<div class="dxa-favbox">';
+      x += '<div class="dxa-at">' + (L.length ? L.map(function (it) { return chip("fav:" + it.id, "&#x2B50; " + esc(it.name), f.sel === it.id); }).join("") : '<span class="small">まだありません</span>') + '</div>';
+      if (f.view === "save") {
+        var cap = favCapture(p, s, f.name);
+        x += '<div class="small"><b>&#x1F4BE; 保存する中身（いまの 🪄 の設定）</b></div>';
+        x += cap.ok ? '<ul class="small dxa-roles">' + favLines(cap.item).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join("") + '</ul>' : '<div class="daw-msg">&#x26A0;&#xFE0F; ' + esc(cap.why) + '</div>';
+        x += '<div class="dxa-cgo"><input type="text" class="dxa-fname" data-xa-in="fname" maxlength="40" placeholder="名前（例: しっとりポップ）" value="' + esc(f.name) + '" aria-label="お気に入りの名前"><button class="modal-btn dxm-b dxb-apply" data-xa="favSaveGo"' + (cap.ok ? '' : ' disabled') + '>&#x1F4BE; 保存する</button><button class="modal-btn dxm-b" data-xa="favCancel">やめる</button></div>';
+      } else {
+        x += '<div class="dxa-cgo"><button class="modal-btn dxm-b" data-xa="favNew">&#x1F4BE; いまの設定を保存</button></div>';
+      }
+      var it = f.sel ? favGet(f.sel) : null;
+      if (it && f.view !== "save") {
+        x += '<div class="small"><b>&#x2B50; ' + esc(it.name) + '</b></div><ul class="small dxa-roles">' + favLines(it).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join("") + '</ul>';
+        x += '<div class="dxa-cgo"><button class="modal-btn dxm-b dxb-apply" data-xa="favUse">&#x2B50; この設定にする（曲はまだ変えません）</button>';
+        if (it.fx && it.fx.gv && DM().meterAt(p, 0).den === 4) { x += '<button class="modal-btn dxm-b" data-xa="favGv">&#x1F941; グルーヴ ' + it.fx.gv + ' を 🥁 のタブで見る</button>'; }
+        x += '<button class="modal-btn dxm-b" data-xa="favDel">' + (f.del === it.id ? 'もう一度押すと消します' : '&#x1F5D1;&#xFE0F; 消す') + '</button></div>';
+      }
+      if (f.msg) { x += '<div class="daw-msg dxm-msg">' + esc(f.msg) + '</div>'; }
+      x += '</div>';
+    }
+    return x + '</div>';
+  }
+  function favAct(h, v) {
+    var p = h.project(), f = favOf(), m, r;
+    if (v === "favOpen") { f.open = !f.open; f.view = ""; f.msg = ""; f.del = ""; return true; }
+    if (v === "favNew") { f.view = "save"; f.msg = ""; f.del = ""; if (!f.name) { var s0 = setOf(p); f.name = style(s0.style).name + "・" + lbl(MOODS, s0.mood); } return true; }
+    if (v === "favCancel") { f.view = ""; f.msg = ""; return true; }
+    if (v === "favSaveGo") { var c = favCapture(p, setOf(p), f.name); r = c.ok ? favSave(c.item) : c; if (r.ok) { f.view = ""; f.sel = c.item.id; f.name = ""; f.msg = "💾 「" + c.item.name + "」を保存しました（この端末だけ・曲のデータとは別）"; } else { f.msg = r.why; } return true; }
+    if ((m = /^fav:(f[0-9a-z]{1,40})$/.exec(v))) { f.sel = m[1]; f.open = true; f.view = ""; f.del = ""; f.msg = ""; return true; }
+    if (v === "favUse" && f.sel) { favUse(h, f.sel); return true; }
+    if (v === "favDel" && f.sel) { if (f.del !== f.sel) { f.del = f.sel; f.msg = ""; return true; } r = favDel(f.sel); f.msg = r.ok ? "消しました" : r.why; f.sel = ""; f.del = ""; return true; }
+    if (v === "favGv" && f.sel) { var it = favGet(f.sel); if (it && it.fx && it.fx.gv && X().ui) { X().ui.gamt = it.fx.gv; X().ui.tab = "groove"; } return true; }
+    if (v === "favFxOff") { var s1 = setOf(p); delete s1.fx; changed(h); f.msg = "お気に入りの手直しを外しました（🪄 の設定だけ）"; return true; }
+    return false;
+  }
   function lbl3(list, id) { var i; for (i = 0; i < list.length; i++) { if (list[i][0] === id) { return list[i][2]; } } return ""; }
   function changed(h) { ui.list = null; ui.pick = ""; var b = BD() && BD().ui(); if (b) { b.plan = null; } cmpDrop(h); } // §352 A68: 設定が変わったら聴き比べの見本もすてる
   function act(h, v) {
     var p = h.project(), s = setOf(p), m;
     ui.msg = ""; cmpOf().msg = "";
+    if (/^fav/.test(v)) { if (favAct(h, v)) { h.render(); return true; } } // §354 A71
     if ((m = /^cmp:(\w+)$/.exec(v)) && inList(PLANS, m[1])) { cmpPlay(h, m[1]); } // §352 A68
     else if (v === "cmpStop") { cmpStop(h); }
     else if ((m = /^cmpAt:(.+)$/.exec(v))) { cmpAt(h, m[1]); }
@@ -732,12 +905,15 @@
     if (!root || !root.querySelectorAll) { return; }
     var bs = root.querySelectorAll("[data-xa]"), i;
     for (i = 0; i < bs.length; i++) { bs[i].onclick = function (ev) { act(h, ev.currentTarget.getAttribute("data-xa")); }; }
+    var ins = root.querySelectorAll("[data-xa-in]"); // §354 A71: お気に入りの名前（打つたびに覚える・画面は描きなおさない）
+    for (i = 0; ins && i < ins.length; i++) { ins[i].oninput = function (ev) { favOf().name = String(ev.currentTarget.value || "").substring(0, 40); }; }
   }
 
   window.UGArr = {
     VERSION: 1, STYLES: STYLES, MOODS: MOODS, CXS: CXS, LEADS: LEADS, ARCS: ARCS, PLANS: PLANS, PIDS: PIDS, EXTRAS: EXTRAS, LONG: LONG, LONG_OF: LONG_OF,
     MLS: MLS, melodyTracks: melodyTracks, melodyPick: melodyPick, melodyMap: melodyMap, // §353 A69
     MXS: MXS, ROLES: ROLES, HOT_SV: HOT_SV, // §354 A70
+    FAV_KEY: FAV_KEY, FAV_MAX: FAV_MAX, favCapture: favCapture, favList: favList, favSave: favSave, favDel: favDel, favGet: favGet, favUse: favUse, favLines: favLines, cleanFx: cleanFx, // §354 A71
     mcls: mcls, style: style, defSet: defSet, cleanSet: cleanSet, melodyOf: melodyOf, design: design, proposals: proposals, plan: plan, apply: apply,
     colorChords: colorChords, post: post, postStrum: postStrum,
     ui: function () { return ui; }, html: html, act: act, bind: bind,
