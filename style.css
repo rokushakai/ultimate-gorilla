@@ -1995,6 +1995,15 @@ canvas.uke-mark { display: block; width: 100%; height: 346px; border-radius: 8px
 .dp-hlist { margin: 6px 0; padding-left: 1.4em; }
 .dp-hlist li { margin: 6px 0; overflow-wrap: anywhere; }
 .dp-hok { color: #8fd18f; }
+/* §354 A72: Cubasis に渡す ＝ 読みもどしの確かめ・MIDI のトラックの表・入らないもの・つなぎ・iPhone の案内 */
+.dp-hcheck, .dp-htracks, .dp-hexc, .dp-hfill, .dp-hios { margin: 6px 0; overflow-wrap: anywhere; }
+.dp-hck, .dp-hexc ul, .dp-hfill ul, .dp-hios ol { margin: 4px 0; padding-left: 1.4em; }
+.dp-htracks table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 4px; }
+.dp-htracks th, .dp-htracks td { border-bottom: 1px solid #3a4a63; padding: 3px 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.dp-htracks th:first-child, .dp-htracks td:first-child { width: 2.6em; }
+.dp-htracks th:last-child, .dp-htracks td:last-child { width: 3.2em; text-align: right; }
+.dp-hsnd { opacity: 0.8; }
+.dp-hios summary { cursor: pointer; font-weight: bold; min-height: 32px; }
 /* §345 A19 その場でコード */
 .daw-ced { position: fixed; left: 8px; right: 8px; bottom: 8px; max-width: 460px; margin: 0 auto; z-index: 60; background: #1c2230; color: #eef; border: 1px solid #5b6b8a; border-radius: 10px; padding: 8px; box-shadow: 0 6px 24px rgba(0,0,0,0.45); max-height: 70vh; overflow-y: auto; }
 .daw-ced-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }

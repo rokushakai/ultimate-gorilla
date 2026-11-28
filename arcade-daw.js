@@ -3502,11 +3502,76 @@
       chords: [], tracks: [], stemSec: sp.sec, stemFrames: sp.frames };
     if (X0 && X0.songChords && X0.chordOf) { var sc = X0.songChords(p), ks = Object.keys(sc).map(Number).sort(function (a, b) { return a - b; }), last = ""; for (i = 0; i < ks.length; i++) { var nm = X0.chordOf(sk.key === null ? 0 : sk.key, sc[ks[i]]).name; if (nm !== last) { o.chords.push({ bar: ks[i] + 1, name: nm }); last = nm; } } }
     var mt = mx0.ok ? mx0.info.tracks : [], st0 = stemStamp(p);
+    var rdp = mx0.ok ? M.midiParse(mx0.bytes) : null, GMN = window.UGMelody && window.UGMelody.gmNames ? window.UGMelody.gmNames : []; // §354 A72: 書き出したファイルの音色（プログラムチェンジ）
+    o.excluded = []; o.fills = []; o.arr = handoffArr(p); o.groove = X0 && X0.songGroove ? X0.songGroove(p) : 0; o.hum = 0;
     for (i = 0; i < p.tracks.length; i++) {
       var t = p.tracks[i], m = null, k; for (k = 0; k < mt.length; k++) { if (mt[k].id === t.id) { m = mt[k]; m.n = k + 2; } }
-      o.tracks.push({ n: i + 1, name: t.name, midi: m ? { track: m.n, ch: m.ch, drum: !!m.drum, notes: m.notes } : null, stem: stemHas(t) ? stemName(p, i, t) : "", audio: M.isAudio(t), vol: t.vol, pan: t.pan, mute: !!t.mute });
+      var md = m ? { track: m.n, ch: m.ch, drum: !!m.drum, notes: m.notes } : null;
+      if (md) { // §354 A72: GM の音色（ファイルから）・ゴリラの音色の名前
+        var pr = rdp && rdp.ok && rdp.trks[m.n - 1] ? rdp.trks[m.n - 1].prog[m.ch - 1] : undefined, sn = handoffSnd(t);
+        md.gm = md.drum ? null : (pr === undefined ? null : pr); md.gmName = md.drum ? "GM ドラム（10ch）" : (md.gm === null ? "（音色の指定なし）" : (GMN[md.gm] || "GM " + (md.gm + 1)));
+        md.snd = sn ? (X0 && X0.soundName ? String(X0.soundName(sn) || sn).replace(/<[^>]*>/g, "").replace(/&#x[0-9A-F]+;/gi, "").replace(/&[a-z]+;/gi, "").replace(/^\s+|\s+$/g, "") : sn) : "";
+      } else if (M.isAudio(t)) { o.excluded.push({ n: i + 1, name: t.name, why: "録音（オーディオ）は MIDI に入りません → ステム（WAV）で渡す" }); }
+      else if (t.kind === "midi") { o.excluded.push({ n: i + 1, name: t.name, why: "鳴る音符がありません（MIDI に入れません）" }); }
+      if (M.humOf && M.humOf(t)) { o.hum++; }
+      o.tracks.push({ n: i + 1, name: t.name, midi: md, stem: stemHas(t) ? stemName(p, i, t) : "", audio: M.isAudio(t), vol: t.vol, pan: t.pan, mute: !!t.mute });
     }
+    o.fills = handoffFills(p);
     return o;
+  }
+  // §354 A72: トラックの音色の ID（🎄 の音色・シンセのプリセット）
+  function handoffSnd(t) { return (t.ext && typeof t.ext.xm === "string" && t.ext.xm) || (t.instrument && t.instrument.ext && typeof t.instrument.ext.preset === "string" && t.instrument.ext.preset) || ""; }
+  // §354 A72: つなぎ（フィル）で鳴らさない元の音（MIDI にも入らない）→ [{ sec, next, bar, track, n, by, byN }]
+  function handoffFills(p) {
+    var M = DM(), e = p.ext && p.ext.xmLinks, out = [], k;
+    if (!e || typeof e !== "object") { return out; }
+    var L = M.sectionsOf(p);
+    function secName(id) { var j; for (j = 0; j < L.length; j++) { if (L[j].id === id) { return L[j].name; } } return ""; }
+    function trackOf(id) { var j; for (j = 0; j < p.tracks.length; j++) { if (p.tracks[j].id === id) { return p.tracks[j]; } } return null; }
+    for (k in e) {
+      if (!e.hasOwnProperty(k) || !e[k] || Object.prototype.toString.call(e[k].mask) !== "[object Array]") { continue; }
+      var rec = e[k], fc = [];
+      p.tracks.forEach(function (t) { t.clips.forEach(function (c) { if (c.ext && c.ext.link === k && (rec.clips || []).indexOf(c.id) >= 0) { fc.push({ t: t, c: c }); } }); });
+      rec.mask.forEach(function (q) {
+        var t = trackOf(q[0]); if (!t) { return; }
+        var n = 0; t.clips.forEach(function (c) { if (c.type !== "midi") { return; } c.notes.forEach(function (x) { var rel = x[0] - (c.offset || 0), at = c.start + rel; if (rel >= 0 && rel < c.len && at >= q[1] && at < q[2]) { n++; } }); });
+        if (!n) { return; }
+        var by = fc.filter(function (z) { return M.isDrum(z.t) === M.isDrum(t); })[0];
+        out.push({ sec: secName(k), next: secName(rec.next), bar: M.tickToBar(p, q[1]).bar, beat: M.tickToBar(p, q[1]).beat, track: t.name, n: n, by: by ? by.t.name : "", byN: by ? by.c.notes.length : 0 });
+      });
+    }
+    return out.sort(function (a, b) { return a.bar - b.bar || a.beat - b.beat; });
+  }
+  // §354 A72: 🪄 おまかせ編曲の設定（文）
+  function handoffArr(p) {
+    var A0 = window.UGArr, a = p.ext && p.ext.band && p.ext.band.arr;
+    if (!A0 || !a) { return ""; }
+    var s = A0.cleanSet(a), S = A0.style(s.style);
+    function lb(list, id) { var j; for (j = 0; j < list.length; j++) { if (list[j][0] === id) { return list[j][1]; } } return ""; }
+    return (S ? S.name : s.style) + "・" + lb(A0.MOODS, s.mood) + "・" + lb(A0.PLANS, s.plan) + "・歌メロ連動 " + lb(A0.MLS, s.ml) + (s.ml !== "off" ? "（応答と勢い: " + (s.mx ? "再配置とサビの勢い" : "A69 のまま") + "）" : "") + (s.fx ? "・⭐ お気に入りの手直しあり" : "") + "・シード " + s.seed;
+  }
+  // §354 A72: 書き出した MIDI を読みもどして、シートと同じか確かめる（曲は変えない）。bytes ＝ 確かめる MIDI（無ければいま書き出す）
+  function handoffCheck(p, bytes) {
+    var M = DM(), mx = M.midiExport(p);
+    if (!mx.ok) { return { ok: false, why: mx.why, items: [] }; }
+    var rd = M.midiParse(bytes || mx.bytes), it = [], o = mx.info;
+    if (!rd.ok) { return { ok: false, why: "書き出した MIDI を読みもどせませんでした（" + rd.why + "）", items: [] }; }
+    function add(k, good, t) { it.push({ k: k, ok: !!good, t: t }); }
+    function nm(s) { return String(s === undefined || s === null ? "" : s).replace(/[\u0000-\u001f\u007f-\u009f]/g, "").replace(/^\s+|\s+$/g, "").substring(0, 40); }
+    add("format", rd.format === 1, "Format " + rd.format + "（1 ならよい）");
+    add("ppq", rd.division === 960, "PPQ " + rd.division + "（960 ならよい）");
+    add("tracks", rd.trks.length === o.tracks.length + 1, "トラック " + (rd.trks.length - 1) + " 本 ＋ 1 本目（テンポ・拍子・マーカー）");
+    var badN = o.tracks.filter(function (t, j) { var r = rd.trks[j + 1]; return !r || r.name !== nm(t.name); });
+    add("names", !badN.length, badN.length ? "名前がちがう: " + badN.map(function (t) { return t.name; }).join("・") : "トラックの名前がすべて同じ");
+    var badC = o.tracks.filter(function (t, j) { var r = rd.trks[j + 1]; return !r || r.notes.length !== t.notes; });
+    add("notes", !badC.length, badC.length ? "音の数がちがう: " + badC.map(function (t) { return t.name; }).join("・") : "音の数がすべて同じ（" + o.notes + " 音）");
+    var tl = M.tempoList(p), tOk = rd.tempos.length === tl.length && tl.every(function (t, j) { return rd.tempos[j] && rd.tempos[j][0] === t.tick && Math.abs(60000000 / rd.tempos[j][1] - t.bpm) < 0.05; });
+    add("tempo", tOk, "テンポ " + tl.map(function (t) { return "BPM " + t.bpm; }).join(" → ") + (tOk ? "" : "（ファイル: " + rd.tempos.map(function (x) { return "BPM " + Math.round(60000000 / x[1] * 100) / 100; }).join(" → ") + "）"));
+    var ml = p.tempo.meters || [], mOk = rd.meters.length === ml.length && ml.every(function (m, j) { return rd.meters[j] && rd.meters[j][0] === m.tick && rd.meters[j][1] === m.num && rd.meters[j][2] === m.den; });
+    add("meter", mOk, "拍子 " + ml.map(function (m) { return m.num + "/" + m.den; }).join(" → "));
+    var sec = M.sectionsOf(p), mk = rd.trks[0].marks || [], kOk = mk.length === sec.length && sec.every(function (s, j) { return mk[j] && mk[j][0] === s.tick && mk[j][1] === nm(nm(s.name).substring(0, 20) || "Section"); }); // 書き出しの sectionName（20 文字）→ 読みこみ（前後の空白を外す）
+    add("markers", kOk, "セクションのマーカー " + mk.length + " / " + sec.length);
+    return { ok: it.every(function (x) { return x.ok; }), items: it };
   }
   function handoffText(p) {
     var o = handoffInfo(p), L = [], i;
@@ -3524,6 +3589,7 @@
     if (o.chords.length) { var row = []; for (i = 0; i < o.chords.length; i++) { row.push(o.chords[i].bar + ": " + o.chords[i].name); if (row.length === 8) { L.push("  " + row.join("  ")); row = []; } } if (row.length) { L.push("  " + row.join("  ")); } } else { L.push("  （曲のコードなし）"); }
     L.push(""); L.push("■ トラック（MIDI のトラック・チャンネル ／ ステムのファイル）");
     for (i = 0; i < o.tracks.length; i++) { var t = o.tracks[i]; L.push("  " + t.n + ". " + t.name + (t.audio ? "（録音）" : "") + (t.mute ? "（ミュート中）" : "") + " — " + (t.midi ? "MIDI " + t.midi.track + " 本目・" + (t.midi.drum ? "10ch（GM ドラム）" : t.midi.ch + "ch") + "・" + t.midi.notes + " 音" : "MIDI なし") + " ／ " + (t.stem || "ステムなし（音なし）")); }
+    handoffMore(L, o, p); // §354 A72
     L.push(""); L.push("■ Cubasis 3 での組み立て（目安・Cubasis 3 の実機では確かめていません。メニューの名前は版によってちがうことがあります）");
     L.push("  1. 新しいプロジェクトを作り、テンポ BPM " + (o.tempos[0] ? o.tempos[0].bpm : "") + "・拍子 " + (o.meters[0] ? o.meters[0].sig : "") + " にする");
     L.push("  2. MIDI ファイル（.mid）を読みこむ（ファイル アプリ → Cubasis のメディアのブラウザーからインポート）。トラックに音色（HALion など）を割り当てる。ドラムは 10ch の GM ドラム");
@@ -3531,7 +3597,43 @@
     L.push("  4. ステムには、トラックの音量・パン・FX がもう入っている → Cubasis のフェーダーは 0dB・パンは中央のまま（もう一度かけると二重になる）");
     L.push("  5. マスターの FX・リミッター・共有のリバーブとディレイはステムに入っていない → Cubasis でかける");
     L.push("  6. MIDI とステムの両方を使うときは、同じパートの音が重ならないように、どちらかをミュートする");
+    handoffNotes(L, o); // §354 A72
     return L.join("\r\n") + "\r\n";
+  }
+  // §354 A72: シートに足す（MIDI に入るもの・音色・つなぎ・編曲・読みもどしの確かめ）
+  function handoffMore(L, o, p) {
+    var i, ck = handoffCheck(p);
+    L.push(""); L.push("■ MIDI に入るもの・入らないもの");
+    L.push("  入る: " + o.tracks.filter(function (t) { return t.midi; }).length + " トラック（ミュート中のトラックも入ります。Cubasis では鳴るので、要らなければ Cubasis でミュート）");
+    for (i = 0; i < o.excluded.length; i++) { L.push("  入らない: " + o.excluded[i].n + ". " + o.excluded[i].name + " — " + o.excluded[i].why); }
+    if (!o.excluded.length) { L.push("  入らない: なし"); }
+    L.push(""); L.push("■ MIDI のトラック名と音色（MIDI の何本目・チャンネル・GM の音色番号 ＝ Cubasis で音色を選ぶ目安 ／ ゴリラの音色）");
+    o.tracks.forEach(function (t) { if (!t.midi) { return; } L.push("  " + t.midi.track + " 本目: " + t.name + " — " + (t.midi.drum ? "10ch・GM ドラム" : t.midi.ch + "ch・GM " + (t.midi.gm === null ? "なし" : (t.midi.gm + 1) + " " + t.midi.gmName)) + (t.midi.snd ? " ／ ゴリラの音色: " + t.midi.snd : "") + (t.mute ? "（ミュート中）" : "")); });
+    L.push("  （GM の番号は 1〜128。Cubasis の音色の名前・番号の数え方は版によってちがうことがあります）");
+    L.push(""); L.push("■ つなぎ（フィル）で置きかえた音");
+    if (o.fills.length) {
+      L.push("  セクションの終わりのフィル・ベースのつなぎを鳴らす所では、元のドラム・ベースの音を鳴らしません（ゴリラの曲のクリップには残っています）。MIDI でも元の音は入れず、🔗 つなぎのトラックの音が入ります");
+      o.fills.forEach(function (f) { L.push("  " + f.bar + " 小節目 " + f.beat + " 拍目〜（" + f.sec + " → " + f.next + "）: " + f.track + " の元の音 " + f.n + " 個 → " + (f.by ? f.by + " の " + f.byN + " 音" : "つなぎの音")); });
+    } else { L.push("  なし"); }
+    L.push(""); L.push("■ 編曲（🪄 おまかせ編曲）");
+    L.push(o.arr ? "  " + o.arr + "。歌メロ連動・応答・サビの強さは、MIDI の音符と強さ（ベロシティ）にそのまま入っています（Cubasis でも同じ音符。音色はちがう）" : "  （🪄 の設定なし）");
+    L.push(""); L.push("■ 書き出した MIDI を読みもどして確かめました" + (ck.ok ? "（すべて同じ）" : "（ちがう所あり）"));
+    if (!ck.items.length) { L.push("  " + (ck.why || "")); }
+    ck.items.forEach(function (x) { L.push("  " + (x.ok ? "OK" : "NG") + " " + x.t); });
+  }
+  function handoffNotes(L, o) {
+    var tw = o.meters.some(function (m) { return m.sig === "12/8" || m.sig === "6/8"; });
+    L.push(""); L.push("■ iPhone での保存と Cubasis への読みこみ（目安・iPhone と Cubasis 3 の実機では確かめていません）");
+    L.push("  1. ゴリラ DAW で ①シート ②MIDI ③ステムを 1 つずつ「ファイルに保存（共有）」→ 共有シートで「\"ファイル\"に保存」→ 同じフォルダー（例: このiPhone内 → Cubasis）を選ぶ");
+    L.push("  2. 共有シートを閉じてしまったときは、データはそのままなので、もう一度押せます");
+    L.push("  3. Cubasis 3 のメディアのブラウザーで、そのフォルダーから MIDI と WAV をプロジェクトに読みこむ");
+    L.push(""); L.push("■ Cubasis 3 で再現するときの注意（目安・Cubasis 3 の実機では確かめていません）");
+    L.push("  ・テンポ・拍子・セクションのマーカーは MIDI の 1 本目に入っています。Cubasis のプロジェクトのテンポ・拍子を先に合わせると、ステムとそろいます");
+    if (tw) { L.push("  ・この曲は " + o.meters.map(function (m) { return m.sig; }).join("・") + " です（12/8 の曲 ＝ 付点 4 分が 4 つ）。Cubasis の拍子を同じにしてください（4/4 のままだと小節線がずれて見えます）"); }
+    if (o.groove > 0) { L.push("  ・グルーヴ（スイング " + o.groove + "）は MIDI の音符の位置に入っています。Cubasis でスイング・クオンタイズをもう一度かけないでください（二重になる）"); }
+    else { L.push("  ・クオンタイズは要りません（ゴリラの音符の位置のまま）。表情（ヒューマナイズ）" + (o.hum ? "は " + o.hum + " トラックの音符の位置と強さに入っています" : "はありません")); }
+    L.push("  ・トラックの音量・パンは MIDI の CC7・CC10 の最初の値（オートメーションがあればその線）。ステムを使うときは音量・パンがステムにも入っているので二重にしない");
+    L.push("  ・コードは MIDI に入りません（このシートの「コード」を見てください）。ドラムは GM の番号（35〜81・83・84）");
   }
   var ho = { saved: {}, msg: "" };
   function hoKey(p) { return p.id + ":" + stemStamp(p); }
@@ -3550,8 +3652,26 @@
     h += '</ol>';
     if (sp.ok && sp.zipOk && mx1.ok && sp.total <= STEM_ZIP_MAX) { h += '<button class="modal-btn" data-pj="hoAll"' + (stm.busy ? ' disabled' : '') + '>&#x1F4E6; ぜんぶを ZIP で（PC 向け・MIDI ＋ シート ＋ ステム ' + ns + ' 本・約 ' + mb(sp.total) + '）</button>'; }
     else if (sp.ios) { h += '<p class="small">iPhone・iPad では、まとめた ZIP は作りません（メモリを守るため）。上の順に 1 つずつ保存してください。</p>'; }
+    h += handoffMoreHtml(p, o); // §354 A72
     if (ho.msg) { h += '<div class="small">' + ho.msg + '</div>'; }
     return h + '</div>';
+  }
+  // §354 A72: 画面 ＝ 読みもどしの確かめ・MIDI に入るトラック（音色）・入らないもの・つなぎ・iPhone の保存の案内（たたむ）
+  function handoffMoreHtml(p, o) {
+    var ck = handoffCheck(p), h = '<div class="dp-hcheck small"><b>' + (ck.ok ? '&#x2705; MIDI を読みもどして確かめました（シートと同じ）' : '&#x26A0;&#xFE0F; MIDI の確かめ: ' + (ck.items.length ? 'ちがう所があります' : escHtml(ck.why || ""))) + '</b>';
+    if (ck.items.length) { h += '<ul class="dp-hck">' + ck.items.map(function (x) { return '<li>' + (x.ok ? '&#x2705; ' : '&#x274C; ') + escHtml(x.t) + '</li>'; }).join("") + '</ul>'; }
+    h += '</div>';
+    var rows = o.tracks.filter(function (t) { return t.midi; });
+    if (rows.length) {
+      h += '<div class="dp-htracks small"><b>&#x1F3B9; MIDI に入るトラック（' + rows.length + '）</b><table><thead><tr><th>#</th><th>トラック</th><th>ch・音色（GM）</th><th>音</th></tr></thead><tbody>';
+      h += rows.map(function (t) { return '<tr><td>' + t.midi.track + '</td><td>' + escHtml(t.name) + (t.mute ? ' <span class="uke-daw-warn">ミュート中（Cubasis では鳴る）</span>' : '') + '</td><td>' + (t.midi.drum ? '10ch・GM ドラム' : t.midi.ch + 'ch・' + (t.midi.gm === null ? 'なし' : (t.midi.gm + 1) + ' ' + escHtml(t.midi.gmName))) + (t.midi.snd ? '<br><span class="dp-hsnd">ゴリラ: ' + escHtml(t.midi.snd) + '</span>' : '') + '</td><td>' + t.midi.notes + '</td></tr>'; }).join("");
+      h += '</tbody></table></div>';
+    }
+    if (o.excluded.length) { h += '<div class="small dp-hexc"><b>MIDI に入らないもの</b><ul>' + o.excluded.map(function (x) { return '<li>' + escHtml(x.name) + ' — ' + escHtml(x.why) + '</li>'; }).join("") + '</ul></div>'; }
+    if (o.fills.length) { h += '<div class="small dp-hfill"><b>&#x1F517; つなぎ（フィル）で置きかえた音</b>（元の音はゴリラのクリップに残り、MIDI には入りません）<ul>' + o.fills.map(function (f) { return '<li>' + f.bar + ' 小節目 ' + f.beat + ' 拍目〜（' + escHtml(f.sec) + ' → ' + escHtml(f.next) + '）: ' + escHtml(f.track) + ' の ' + f.n + ' 音 → ' + (f.by ? escHtml(f.by) + ' の ' + f.byN + ' 音' : 'つなぎ') + '</li>'; }).join("") + '</ul></div>'; }
+    if (o.arr) { h += '<div class="small">&#x1FA84; 編曲: ' + escHtml(o.arr) + '（歌メロ連動・応答・サビの強さは MIDI の音符と強さに入っています）</div>'; }
+    h += '<details class="small dp-hios"><summary>&#x1F4F1; iPhone での保存と Cubasis 3 への読みこみ（目安・実機では未確認）</summary><ol><li>上の ①②③ を 1 つずつ「ファイルに保存（共有）」→ 共有シートで「"ファイル"に保存」→ 同じフォルダーを選ぶ</li><li>閉じてしまっても、データはそのまま。もう一度押せます</li><li>Cubasis 3 のメディアのブラウザーで、そのフォルダーから MIDI と WAV を読みこむ</li><li>Cubasis のテンポ・拍子を先にシートと同じにする' + (o.meters.some(function (m) { return m.sig === "12/8" || m.sig === "6/8"; }) ? '（この曲は ' + escHtml(o.meters.map(function (m) { return m.sig; }).join("・")) + '）' : '') + '</li>' + (o.groove > 0 ? '<li>スイング（' + o.groove + '）は音符の位置に入っています。Cubasis でクオンタイズ・スイングをもう一度かけない</li>' : '') + '</ol></details>';
+    return h;
   }
   function stemReadme(p, pln, info) {
     return "Gorilla DAW stems / トラック別 WAV\r\n曲: " + p.name + "\r\n" +
@@ -7142,7 +7262,7 @@
     // §341 9A-4: 保存・読みこみ（テストからも呼ぶ）。reload ＝ ページの読みなおしと同じ（メモリの曲を捨てて、保存から開く）
     saveFile: daSave, outName: outName, SAVE_NOTE: SAVE_NOTE, // §345 A16: 保存の窓口（🎄 のマイテンプレートからも）
     ced: { open: function (b) { cedOpen(b); rerender(); }, click: function (v) { return st.root ? cedClick(v, st.root, st.ctl) : false; }, state: function () { return st.ced; }, html: function () { return cedHtml(project()); } }, // §345 A19
-    handoff: { info: function () { return handoffInfo(project()); }, text: function () { return handoffText(project()); }, html: function () { return handoffHtml(project()); }, state: function () { return ho; } }, // §345 A17
+    handoff: { info: function () { return handoffInfo(project()); }, text: function () { return handoffText(project()); }, html: function () { return handoffHtml(project()); }, state: function () { return ho; }, check: function (bytes) { return handoffCheck(project(), bytes); } }, // §345 A17・§354 A72: check
     stem: { plan: function () { return stemPlan(project()); }, one: stemOne, all: stemAll, cancel: stemCancel, state: function () { return stm; }, project: stemProject, html: function () { return stemHtml(project()); } }, // §345 A12
     wav: { plan: function () { return wavPlan(project()); }, start: wavExport, cancel: wavCancel, state: function () { return wav; }, render: renderSong, cache: { state: function () { return { key: rcache.key, has: !!rcache.blob, hits: rcache.hits, miss: rcache.miss, stores: rcache.stores, skip: rcache.skip, bytes: rcache.blob ? rcache.blob.size : 0, last: rcache.last, big: rcache.big }; }, diff: pcmDiff, clear: rcClear, key: function (ro) { return renderKey(project(), ro); } }, /* §345 A31 */ stats: bufStats, RATE: WAV_RATE, MAX: WAV_MAX_MUSIC, TAIL: WAV_TAIL },
     hear: hear, steps: steps, openEditor: function (id) { var ok = openEditor(id); if (ok && st.root) { rerender(); } return ok; }, ops: ops, mixer: mixer, fx: fxApi, lufs: luApi, showLufs: function () { st.view = "lufs"; if (st.root) { renderLufs(st.root, st.ctl); } return true; }, master: msApi, meter: { set: function (on) { if (!!on !== lm.on) { lm.on = !!on; if (lm.on) { lm.state = pl ? "wait" : "idle"; if (pl) { lmAttach(true); } } else { lmClear(); } } return lm.on; }, reset: function () { var r0 = !!lm.node; lm.live = null; lm.full = null; lm.fullAt = -1; lm.upd = 0; lm.late = { n: 0, max: 0 }; if (r0) { lmDetach(""); lmAttach(true); } return true; }, state: function () { return { on: lm.on, state: lm.state, node: !!lm.node, n: lm.live ? lm.live.count() : 0, tp: lm.tp }; }, setTp: function (on) { return lmSetTp(on); }, values: function () { return lmValues(); }, NAME: LM_NAME },
