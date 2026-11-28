@@ -63,6 +63,21 @@
   var LEADS = [["auto", "おまかせ"], ["melody", "メロディ"], ["piano", "ピアノ"], ["gtr", "ギター"], ["uke", "ウクレレ"], ["str", "ストリングス"]];
   var ARCS = [["flat", "一定"], ["std", "標準"], ["build", "だんだん"], ["big", "大きく"]];
   var MLS = [["off", "OFF", "いままでと同じ編曲"], ["nat", "自然", "歌を尊重して控えめに"], ["act", "積極的", "歌の隙間に応答を増やす"]]; // §353 A69 歌メロ連動の強さ
+  // §354 A70: 🎶 応答と勢い（歌メロ連動が 自然・積極的 のときだけ・初期値 0 ＝ A69 のまま）
+  var MXS = [[0, "A69 のまま", "歌に重なる飾りを外す（v3.16 と同じ）"], [1, "&#x1F3B6; 再配置とサビの勢い", "外した飾りを歌の休符へ・余白を残す・サビはドラム・ベース・のばす和音を強く"]];
+  // §354 A70: セクションの役割。nat／act ＝ [応答する休符の長さ（拍）以上, 1 つの休符の音の数まで]・vel ＝ 応答の強さ（自然は −0.04）・shape ＝ 音の並び（−1 下がる・1 上がる・0 交互）
+  //   ord ＝ 応答する楽器の順（そのセクションで鳴っているもの）・hot ＝ サビ（1）・ラストサビ（2）＝ 勢いを足す
+  var ROLES = {
+    A: { name: "Aメロ", what: "歌を支える（応答は少なく・やわらかく）", nat: [2, 2], act: [1, 2], vel: 0.5, shape: -1, ord: ["harp", "piano", "bell"], hot: 0 },
+    B: { name: "Bメロ", what: "応答で次へ上がっていく", nat: [2, 2], act: [1, 3], vel: 0.55, shape: 1, ord: ["harp", "bell", "piano"], hot: 0 },
+    chorus: { name: "サビ", what: "短い応答・ドラム・ベース・のばす和音を強く", nat: [1, 2], act: [1, 3], vel: 0.62, shape: 0, ord: ["bell", "harp", "piano"], hot: 1 },
+    last: { name: "ラストサビ", what: "応答がいちばん多い・いちばん強く", nat: [1, 3], act: [1, 4], vel: 0.66, shape: 0, ord: ["bell", "harp", "piano"], hot: 2 },
+    other: { name: "そのほか（間奏・ブリッジなど）", what: "控えめ", nat: [2, 2], act: [1, 2], vel: 0.52, shape: -1, ord: ["harp", "bell", "piano"], hot: 0 }
+  };
+  var NO_ANS = ["intro", "outro", "drop"]; // 歌の前後・落ちサビは応答しない
+  // サビで歌が密集しているときの強さ（[サビ, ラストサビ] の倍率・リズムと音の高さは変えない）
+  var HOT_SV = { drums: [1.06, 1.1], bass: [1.08, 1.12], piano: [1.06, 1.1], str: [1.1, 1.15], pad: [1.1, 1.15] };
+  function roleOf(ty) { return has(NO_ANS, ty) ? null : (ROLES[ty] || ROLES.other); }
   var PLANS = [["simple", "シンプル", "少ない楽器で歌を支える"], ["std", "スタンダード", "スタイルの標準のバンド"], ["rich", "リッチ", "ストリングス・飾りを足す"]];
   // §349 A67: セクションの段階（0 ＝ 静か … 4 ＝ いちばん盛り上がる）。盛り上がりの曲線 × セクションの型。「だんだん」は 2 回目から 1 段上
   var LV = {
@@ -77,7 +92,7 @@
   function inList(list, id) { return list.some(function (x) { return x[0] === id; }); }
 
   // ---------- 選択（曲に覚える p.ext.band.arr）----------
-  function defSet() { var u = {}; PIDS.forEach(function (id) { u[id] = true; }); return { v: 1, style: "pop", mood: "bright", cx: 1, lead: "auto", arc: "std", use: u, plan: "std", dev: true, seed: 1, ml: "off", mt: "" }; } // §353 A69: ml ＝ 歌メロ連動（初期値 OFF）・mt ＝ 主旋律のトラック（"" ＝ 自動）
+  function defSet() { var u = {}; PIDS.forEach(function (id) { u[id] = true; }); return { v: 1, style: "pop", mood: "bright", cx: 1, lead: "auto", arc: "std", use: u, plan: "std", dev: true, seed: 1, ml: "off", mt: "", mx: 0 }; } // §353 A69: ml ＝ 歌メロ連動（初期値 OFF）・mt ＝ 主旋律のトラック（"" ＝ 自動）・§354 A70: mx ＝ 🎶 応答と勢い（初期値 0）
   function cleanSet(o) {
     var s = defSet();
     if (!o || typeof o !== "object") { return s; }
@@ -92,6 +107,7 @@
     s.seed = Math.max(1, Math.round(clampN(o.seed, 1, 99999, 1)));
     if (inList(MLS, o.ml)) { s.ml = o.ml; }
     if (typeof o.mt === "string" && /^[A-Za-z0-9_:-]{1,40}$/.test(o.mt)) { s.mt = o.mt; }
+    s.mx = o.mx === 1 ? 1 : 0; // §354 A70
     return s;
   }
 
@@ -225,18 +241,19 @@
     // §349 A67: 曲全体の展開（A42 のセクションの表 ＋ 境目ごとのつなぎ）
     var outline = develop(p, cfg, s, S, lvs, on, lead, lastOnly, k0);
     var mk = s.ml !== "off" ? melodyPick(p, s.mt) : null, mm = mk ? melodyMap(p, mk.id) : null; // §353 A69: 歌メロ連動（主旋律の MIDI が無い ＝ OFF と同じ）
-    if (mm) { melAdjust(cfg, s, mm, on, k0, roles); }
+    if (mm) { melAdjust(cfg, s, mm, on, k0, roles, lead); }
     cfg.arr = s;
     var tracksNow = p.tracks.length, newT = on.filter(function (id) { return !Bn.bandTrack(p, id); }).length;
     return { ok: true, cfg: cfg, set: s, style: S, parts: on, extras: extras, lastOnly: lastOnly, roles: roles, lead: lead, tracks: tracksNow + newT, desc: descOf(s, S, on, extras, lead), outline: outline, mel: mm ? { id: mm.id, name: mm.name, auto: mk.auto, n: mk.n, secs: mm.secs.map(function (z) { return { name: z.name, busy: z.busy }; }) } : null };
   }
   // §353 A69: 歌メロに合わせる（ベースとドラムは変えない）。密集のセクション ＝ ギター・ウクレレを 1 段少なく・ピアノは長い和音・ストリングスは長い音・ハープは密度 0
   //   飾り（ベル・ハープ）＝ 歌が鳴っている所の音を外す（post）・応答（rp）＝ 休符に短いフレーズ（自然 ＝ ベル／ハープ・積極的 ＝ ベル → ハープ → ピアノ）
-  function melAdjust(cfg, s, mm, on, k0, roles) {
-    var act = s.ml === "act";
+  function melAdjust(cfg, s, mm, on, k0, roles, lead) {
+    var act = s.ml === "act", mx = s.mx === 1, XX = X();
+    function tyOf(z) { return z.id ? XX.secTypeOfName(z.name) : ""; }
     mm.secs.forEach(function (z) {
       if (!z.busy) { return; }
-      var sc = null;
+      var sc = null, ro = mx && z.id ? roleOf(tyOf(z)) : null, hot = ro ? ro.hot : 0; // §354 A70: 勢いはセクションの表に入れる（セクションの無い曲は A69 のまま）
       if (z.id) { sc = cfg.secs[z.id] || (cfg.secs[z.id] = { sv: 1, p: {} }); }
       on.forEach(function (id) {
         var base = cfg.parts[id], q = sc ? (sc.p[id] || null) : null;
@@ -245,8 +262,9 @@
         var cur = q && q.d !== null && q.d >= 0 ? q.d : base.dens, pat = q && q.pat ? q.pat : base.pat;
         function setD(d) { if (sc) { Q().d = d; } else { base.dens = d; } }
         function setP(pt) { if (sc) { Q().pat = pt; } else { base.pat = pt; } }
-        if (has(STRUMS, id) && cur >= 1) { setD(cur - 1); }
-        else if (id === "piano" && s.lead !== "piano" && !(LONG.indexOf(pat) >= 0 && cur === 0)) { setP(LONG_OF[k0]); setD(0); if (sc) { var x = Q(); x.x = x.x || {}; x.x.lg = 1; } else if (cfg.ar.piano) { cfg.ar.piano.lg = 1; } }
+        if (hot && HOT_SV[id]) { var w = Q(); w.sv = r3((w.sv !== null && w.sv !== undefined ? w.sv : 1) * HOT_SV[id][hot - 1]); } // §354 A70: サビの勢い（強さだけ）
+        if (has(STRUMS, id) && cur >= 1) { if (!hot) { setD(cur - 1); } } // §354 A70: サビのギター・ウクレレは刻みを減らさない（リズムで勢いを保つ）
+        else if (id === "piano" && s.lead !== "piano" && !(hot && lead === "piano") && !(LONG.indexOf(pat) >= 0 && cur === 0)) { setP(LONG_OF[k0]); setD(0); if (sc) { var x = Q(); x.x = x.x || {}; x.x.lg = 1; } else if (cfg.ar.piano) { cfg.ar.piano.lg = 1; } }
         else if (id === "str") { if (pat === "stringsHalf") { setP("stringsLong"); } if (q && q.x && q.x.rg === "high") { delete q.x.rg; if (!Object.keys(q.x).length) { delete q.x; } } } // 計測: サビのストリングスを高くすると歌の高さに重なる（A67 の rg high を、密集のセクションだけ外す）
         else if (id === "harp" && cur >= 1) { setD(0); }
       });
@@ -257,12 +275,14 @@
     // 応答する楽器: セクションごとに 1 つ（そのセクションで鳴っている ベル → ハープ →（積極的）ピアノ）・セクションが無い曲は曲全体で 1 つ
     var order = dec.concat(act && cfg.ar.piano ? ["piano"] : []), lv = act ? 2 : 1, used = {};
     function onIn(sc, id) { var q = sc && sc.p[id]; return !(q && q.d === -1); }
+    // §354 A70: 🎶 ＝ セクションの役割の順（自然でもピアノが応答できる）
+    function ordOf(z) { var ro = roleOf(tyOf(z)); return !ro ? [] : ro.ord.filter(function (id) { return !!cfg.ar[id]; }); }
     var L = mm.secs.filter(function (z) { return !!z.id; });
-    if (!L.length) { if (order[0]) { cfg.ar[order[0]].rp = lv; cfg.ar[order[0]].mt = mm.id; used[order[0]] = 1; } }
+    if (!L.length) { var o0 = mx ? ROLES.other.ord.filter(function (id) { return !!cfg.ar[id]; })[0] : order[0]; if (o0) { cfg.ar[o0].rp = lv; cfg.ar[o0].mt = mm.id; if (mx) { cfg.ar[o0].mx = 1; } used[o0] = 1; } }
     L.forEach(function (z) {
-      var sc = cfg.secs[z.id] || (cfg.secs[z.id] = { sv: 1, p: {} }), rp = order.filter(function (id) { return onIn(sc, id); })[0];
+      var sc = cfg.secs[z.id] || (cfg.secs[z.id] = { sv: 1, p: {} }), rp = (mx ? ordOf(z) : order).filter(function (id) { return onIn(sc, id); })[0];
       if (!rp) { return; }
-      var q = sc.p[rp] || (sc.p[rp] = { d: null, pat: "", sv: null }); q.x = q.x || {}; q.x.rp = lv; q.x.mt = mm.id; used[rp] = 1;
+      var q = sc.p[rp] || (sc.p[rp] = { d: null, pat: "", sv: null }); q.x = q.x || {}; q.x.rp = lv; q.x.mt = mm.id; if (mx) { q.x.mx = 1; } used[rp] = 1;
     });
     Object.keys(used).forEach(function (id) { roles[id] = (roles[id] || "伴奏") + "・歌の休符で応答"; });
   }
@@ -391,16 +411,52 @@
     var a0 = o.at, on = mm.on.map(function (t) { return t - a0; }), busy = mm.busy.map(function (z) { return [z[0] - a0, z[1] - a0]; }).filter(function (z) { return z[1] > 0 && z[0] < L; });
     function nextOn(t) { var i; for (i = 0; i < on.length; i++) { if (on[i] > t) { return on[i]; } } return null; }
     function inBusy(t) { return busy.some(function (z) { return t >= z[0] - 30 && t < z[1]; }); }
+    var gone = []; // §354 A70: 歌に重なって外した飾りの音（休符の応答に音の並びを使う）
     if (ar.ml) {
       r.notes = r.notes.filter(function (n) {
-        if (inBusy(n[0])) { return false; }
+        if (inBusy(n[0])) { gone.push(n.slice()); return false; }
         var nx = nextOn(n[0]); if (nx === null) { return true; }
-        var lim = nx - 120 - n[0]; if (lim < 120) { return false; }
+        var lim = nx - 120 - n[0]; if (lim < 120) { gone.push(n.slice()); return false; }
         if (n[1] > lim) { n[1] = lim; }
         return true;
       });
     }
-    if (ar.rp) { answer(r, o, mm, bt, L); }
+    if (ar.rp) { if (ar.mx) { answer2(r, o, mm, bt, L, gone); } else { answer(r, o, mm, bt, L); } }
+  }
+  // §354 A70: 🎶 応答（セクションの役割）。A69 の answer と同じ守り（次の歌の 240 tick 前・音ごとにその小節のコード・小節線で切る）に、
+  //   ① 余白（2 拍以上の休符は前半だけ）② 役割の数・強さ・並び ③ 外した飾りの音の並びを使う（再配置）④ 歌の前後・落ちサビは応答しない
+  function answer2(r, o, mm, bt, L, gone) {
+    var ro = roleOf(o.type); if (!ro) { return; }
+    var act = Number(o.ar.rp) >= 2, u = unitOf(o.meter), R = act ? ro.act : ro.nat, minG = R[0] * u, maxN = R[1], vel = r3(ro.vel - (act ? 0 : 0.04));
+    var a0 = o.at, first = mm.busy[0][1], XX = X();
+    function barOf(t) { return Math.max(0, Math.min(o.bars - 1, Math.floor(t / bt))); }
+    mm.gaps.forEach(function (g, gi) {
+      if (g[0] < first || g[1] >= mm.end || g[1] - g[0] < minG) { return; }
+      var g0 = g[0] - a0, g1 = g[1] - a0;
+      if (g0 < 0 || g0 >= L) { return; }
+      if (r.notes.filter(function (n) { return n[0] >= g0 && n[0] < g1; }).length >= 2) { return; }
+      var room = g1 - g0, lim = Math.min(g1 - 240, L, room >= 2 * u ? g0 + Math.max(u, Math.floor(room / 2)) : g1); // ① 余白
+      var E = 480, s = Math.ceil(g0 / E) * E, cnt = Math.min(maxN, Math.floor((lim - s) / E));
+      if (cnt < 2) { E = 240; s = Math.ceil(g0 / E) * E; cnt = Math.min(2, Math.floor((lim - s) / E)); }
+      if (cnt < 2) { return; }
+      var prev = null;
+      mm.notes.forEach(function (n) { if (n[0] < g[0] && (!prev || n[0] >= prev[0])) { prev = n; } });
+      var lo = o.ar.mr ? o.ar.mr[1] + 3 : Math.max(55, Math.min(84, (prev ? prev[2] : mm.med) - 7)), k;
+      function tones(bi) { var ch = XX.chordOf(o.key, o.chords[bi]), T = [], j; for (j = 0; j < 12; j++) { if (ch.pcs.indexOf((lo + j) % 12) >= 0) { T.push(lo + j); } } return T; }
+      if (tones(barOf(s)).length < 2) { return; }
+      // ③ 再配置: この休符の前の歌（4 拍以内）で外した飾りの音 → 高さの並び（足りなければ役割の並び）
+      var src = gone.filter(function (n) { return n[0] < g0 && n[0] >= g0 - 4 * u; }).sort(byT), want = src.length >= cnt ? src.slice(src.length - cnt).map(function (n) { return n[2]; }) : null;
+      var up = ro.shape > 0 || (ro.shape === 0 && (Number(o.seed) + gi) % 2 === 0), last = null;
+      for (k = 0; k < cnt; k++) {
+        var t = s + k * E, len = k === cnt - 1 ? Math.min(2 * E - 40, lim - t) : E - 40, bi = barOf(t), T = tones(bi), m;
+        if (T.length < 2) { continue; }
+        if (want) { m = T.slice().sort(function (x, y) { return Math.abs(x - want[k]) - Math.abs(y - want[k]) || x - y; })[0]; if (m === last) { m = T[(T.indexOf(m) + 1) % T.length]; } } // そのコードのいちばん近い音（同じ音が続くときは次の音）
+        else { m = up ? T[k % T.length] : T[(cnt - 1 - k) % T.length]; }
+        var nb = (bi + 1) * bt;
+        if (t + len > nb && bi + 1 < o.bars && o.chords[bi + 1] !== o.chords[bi] && XX.chordOf(o.key, o.chords[bi + 1]).pcs.indexOf(m % 12) < 0) { len = nb - t - 40; }
+        if (len >= 60) { r.notes.push([t, len, m, vel]); last = m; r.ans = r.ans || { n: 0, re: 0 }; r.ans.n++; if (want) { r.ans.re++; } } // r.ans ＝ 数えるだけ（保存しない）
+      }
+    });
   }
   // 応答のフレーズ: 歌と歌のあいだの休符（自然 ＝ 2 拍以上・2 音まで／積極的 ＝ 1 拍以上・3 音まで）・8 分（入らなければ 16 分）・その小節のコードの構成音・次の歌の 240 tick 前に終える
   function answer(r, o, mm, bt, L) {
@@ -634,6 +690,9 @@
     if (!pk) { return x + '<div class="daw-msg dxa-mlmsg">&#x2139;&#xFE0F; 主旋律の MIDI がないので、いつもの編曲（OFF と同じ）になります（歌声の録音は使いません）</div>'; }
     var auto = "自動: " + esc(pk.auto ? pk.name : (melodyPick(p, "") || {}).name || "") + (L.length > 1 ? "（候補 " + L.length + "）" : "");
     x += row("主旋律", chip("mt:auto", auto, pk.auto) + (L.length > 1 ? L.map(function (z) { return chip("mt:" + z.id, "&#x1F3B5; " + esc(z.name), !pk.auto && pk.id === z.id); }).join("") : ""));
+    // §354 A70: 🎶 応答と勢い（初期値 A69 のまま）
+    x += row("応答と勢い", MXS.map(function (m) { return chip("mx:" + m[0], m[1], s.mx === m[0]); }).join("") + '<small class="dxa-mlh">' + esc(MXS[s.mx][2]) + '</small>');
+    if (s.mx === 1) { x += '<div class="small dxa-roleh">' + ["A", "B", "chorus", "last"].map(function (id) { return '<span><b>' + esc(ROLES[id].name) + '</b> ' + esc(ROLES[id].what) + '</span>'; }).join("・") + '</div>'; }
     return x;
   }
   function lbl3(list, id) { var i; for (i = 0; i < list.length; i++) { if (list[i][0] === id) { return list[i][2]; } } return ""; }
@@ -655,6 +714,7 @@
     else if (v === "dev") { s.dev = !s.dev; changed(h); }
     else if ((m = /^ml:(\w+)$/.exec(v)) && inList(MLS, m[1])) { s.ml = m[1]; changed(h); } // §353 A69
     else if (v === "mt:auto") { s.mt = ""; changed(h); }
+    else if ((m = /^mx:([01])$/.exec(v))) { s.mx = Number(m[1]); changed(h); } // §354 A70
     else if ((m = /^mt:(.+)$/.exec(v)) && melodyTracks(p).some(function (z) { return z.id === m[1]; })) { s.mt = m[1]; changed(h); }
     else if (v === "seed") { s.seed = s.seed % 99999 + 1; changed(h); }
     else if ((m = /^pick:(\w+)$/.exec(v)) && inList(PLANS, m[1])) {
@@ -677,6 +737,7 @@
   window.UGArr = {
     VERSION: 1, STYLES: STYLES, MOODS: MOODS, CXS: CXS, LEADS: LEADS, ARCS: ARCS, PLANS: PLANS, PIDS: PIDS, EXTRAS: EXTRAS, LONG: LONG, LONG_OF: LONG_OF,
     MLS: MLS, melodyTracks: melodyTracks, melodyPick: melodyPick, melodyMap: melodyMap, // §353 A69
+    MXS: MXS, ROLES: ROLES, HOT_SV: HOT_SV, // §354 A70
     mcls: mcls, style: style, defSet: defSet, cleanSet: cleanSet, melodyOf: melodyOf, design: design, proposals: proposals, plan: plan, apply: apply,
     colorChords: colorChords, post: post, postStrum: postStrum,
     ui: function () { return ui; }, html: html, act: act, bind: bind,
