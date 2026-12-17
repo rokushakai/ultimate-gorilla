@@ -76,5 +76,5 @@ function J(o) { return JSON.stringify(o); }
     ok(e2.length === 0, "v3.13: no console errors", e2);
   } catch (e) { ok(false, "v3.13 part crashed", e.message); }
   console.log(J(L.summary()));
-  await L.stop(B); process.exit(0);
+  await L.stop(B); process.exit(L.exitCode());
 })();

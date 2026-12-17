@@ -32,7 +32,7 @@ var MOB = (process.argv[2] || "mobile") === "mobile", SHOT = process.argv[3] ===
     var ovf = await ev("document.documentElement.scrollWidth > document.documentElement.clientWidth"); ok(!ovf, "no page overflow");
     var errs = B.errs().filter(function (e) { return !/favicon/.test(e.t); }); ok(errs.length === 0, "no console errors", errs);
   } catch (e) { ok(false, "scenario stopped", e.message); }
-  L.stop(B);
+  await L.stop(B);
   console.log(JSON.stringify(L.summary()));
-  process.exit(0);
+  process.exit(L.exitCode());
 })();

@@ -42,5 +42,5 @@ var CH = "(function(){var o={},i,pr=['I','vi','IV','V'];for(i=0;i<16;i++){o[Stri
     var per = FLOW === "a65" ? 3 : 1;
     console.log(JSON.stringify({ flow: FLOW, mode: MOB ? "390px" : "PC", taps: taps, scrolls: scrolls, views: views, untilFirstSound: tFirst, perSwitch: per, log: log.map(function (e) { return e.n + ":" + e.what + (e.scroll ? "(scroll)" : ""); }) }));
   } catch (e) { ok(false, "stopped", e.message); }
-  L.stop(B); console.log(JSON.stringify(L.summary())); process.exit(0);
+  await L.stop(B); console.log(JSON.stringify(L.summary())); process.exit(L.exitCode());
 })();

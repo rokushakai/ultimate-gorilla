@@ -66,7 +66,7 @@ async function page(meter) {
     var errs = B.errs().filter(function (e) { return !/favicon/.test(e.t); }); ok(errs.length === 0, tag + " 12/8: no console errors", errs);
     ok(!(await B.ev("document.documentElement.scrollWidth > document.documentElement.clientWidth")), tag + " no page overflow");
     await B.shot(path.join(require(path.join(__dirname, "..", "lib", "env")).out("shots"), "shot-a69-" + (MOB ? "mobile" : "pc") + ".png"));
-    L.stop(B);
+    await L.stop(B);
     // ---------- 2. 4/4: 積極的 → C ----------
     B = await page([4, 4]); last = await where();
     await tap('[data-ar="band"]'); await tap('[data-xb="view:arr"]'); await tap('[data-xa="ml:act"]'); await tap('[data-xa="cmp:rich"]');
@@ -75,8 +75,8 @@ async function page(meter) {
     ok(s.playing && s.cs.which === "rich" && o4.over <= 0.05, tag + " 4/4 積極的: C plays, bell/harp over the singing " + Math.round(o4.over * 100) + "%", o4);
     await tap('[data-xa="cmpStop"]');
     var errs4 = B.errs().filter(function (e) { return !/favicon/.test(e.t); }); ok(errs4.length === 0, tag + " 4/4: no console errors", errs4);
-    L.stop(B);
-  } catch (e) { ok(false, tag + " scenario stopped", e.message); try { L.stop(B); } catch (e2) {} }
+    await L.stop(B);
+  } catch (e) { ok(false, tag + " scenario stopped", e.message); try { await L.stop(B); } catch (e2) {} }
   console.log(JSON.stringify(L.summary()));
-  process.exit(0);
+  process.exit(L.exitCode());
 })();

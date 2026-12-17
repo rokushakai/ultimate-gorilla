@@ -63,5 +63,5 @@ var CASES = [[4, 4, "pop8", "travis", "uke"], [3, 4, "waltz", "arp3", "gtr"], [6
     ok(errs.length === 0, "no console errors", errs);
   } catch (e) { ok(false, "scenario crashed", e.message); }
   console.log(JSON.stringify(L.summary()));
-  await L.stop(B); process.exit(0);
+  await L.stop(B); process.exit(L.exitCode());
 })();

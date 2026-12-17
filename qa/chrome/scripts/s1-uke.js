@@ -17,8 +17,9 @@ var L = require("../lib/lib"), ok = L.ok;
     console.log("   autoLat(ms)=" + lay.autoLat + " small buttons:" + JSON.stringify(lay.small));
     await B.ev("__qa.clear()");
     await B.tap('[data-pl="rec"]');
-    var r = await L.waitRec(B, "count");
+    var r = await L.waitRec(B, "count", 20000, { soft: true }); // 時間切れを自分で ok() にする所（soft）
     ok(!r.timeout, "● starts the count-in", r);
+    if (r.timeout) { throw new Error("count-in did not start — the rest needs it"); }
     var beat = 0.5, k, t0 = r.t0, hits = [];
     for (k = 0; k < 4; k++) { await L.until(B, t0 + k * 2 * beat * 2, 0.03); hits.push(await B.ev("__qa.now()")); await L.strum(B, k % 2 ? "up" : "down", 6); }
     r = await L.waitRec(B, null, 15000);
@@ -46,5 +47,5 @@ var L = require("../lib/lib"), ok = L.ok;
     ok(errs.length === 0, "no console errors", errs);
   } catch (e) { ok(false, "scenario crashed", e.message); }
   console.log(JSON.stringify(L.summary()));
-  await L.stop(B); process.exit(0);
+  await L.stop(B); process.exit(L.exitCode());
 })();

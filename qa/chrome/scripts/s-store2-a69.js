@@ -19,7 +19,7 @@ async function phase(root, fn) {
   var errs = B.errs().filter(function (e) { return !/favicon/.test(e.t); }); ok(errs.length === 0, "no console errors (" + path.basename(root) + ")", errs);
   try { await Promise.race([B.send("Browser.close"), C.sleep(3000)]); } catch (e) {}
   var k; for (k = 0; k < 40 && fs.existsSync(path.join(PROF, "SingletonLock")); k++) { await C.sleep(250); }
-  try { B.close(); } catch (e) {} await new Promise(function (r) { srv.close(r); }); await C.sleep(500);
+  try { await B.close(); } catch (e) {} await new Promise(function (r) { srv.close(r); }); await C.sleep(500);
 }
 // ページの中: いまの曲の状態（主旋律・バンドの音符・A69 の設定・飾りの重なり・手直しの音）
 var STATE = "(function(){var p=UGDaw.project(),mel=null,band={},n=0,ml=0,mt=0,rp=0,secRp=0,over=0,busy=[],ed=null;" +

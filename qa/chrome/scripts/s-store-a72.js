@@ -19,7 +19,7 @@ async function phase(root, fn) {
   var errs = B.errs().filter(function (e) { return !/favicon/.test(e.t); }); ok(errs.length === 0, "no console errors (" + path.basename(root) + ")", errs);
   try { await Promise.race([B.send("Browser.close"), C.sleep(3000)]); } catch (e) {}
   var k; for (k = 0; k < 40 && fs.existsSync(path.join(PROF, "SingletonLock")); k++) { await C.sleep(250); }
-  try { B.close(); } catch (e) {} await new Promise(function (r) { srv.close(r); }); await C.sleep(500);
+  try { await B.close(); } catch (e) {} await new Promise(function (r) { srv.close(r); }); await C.sleep(500);
 }
 // ページの中の状態
 var STATE = "(function(){var p=UGDaw.project(),mel='',band={},mx=0,over=0,busy=[],eds=0,X=UGXmas;" +
@@ -91,5 +91,5 @@ var FAVSAVE = "(function(){var p=UGDaw.project(),c=UGArr.favCapture(p,UGArr.clea
   try { fs.rmSync(PROF, { recursive: true, force: true }); } catch (e) {}
   var f = RES.filter(function (r) { return !r.pass; });
   console.log(J({ pass: RES.length - f.length, fail: f.length }));
-  process.exit(0);
+  process.exit(f.length || !RES.length ? 1 : 0);
 })();

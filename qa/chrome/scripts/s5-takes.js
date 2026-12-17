@@ -23,7 +23,8 @@ var MOB = (process.argv[2] || "mobile") === "mobile";
     var c1 = await clip(cid);
     ok(c1.notes.length >= 10 && c1.ext.perf.v === 1, "take A recorded with touch strums", c1.notes.length);
     // ピアノロールで直す（「🎹 音符を直す」から開く）
-    await tap('[data-pl="edit"]'); await B.sleep(400);
+    // 画面の切りかえは決まった時間でなく、状態を待つ（上限つき・時間切れは状態をログに残す）
+    await tap('[data-pl="edit"]'); await L.waitFor(B, "!!UGDaw.roll()", { ms: 3000, soft: true, label: "piano roll open" });
     var rollOpen = await B.ev("!!UGDaw.roll()");
     await B.ev("UGDaw.edit.add(3840 * 2 + 480, 76)"); await B.ev("UGDaw.closeRoll()"); await B.sleep(300);
     var edited = J((await clip(cid)).notes), perfSt = await B.ev("UGDawPlay.perfState(UGDawModel.findClip(UGDaw.project(), " + J(cid) + ").clip)");
@@ -34,7 +35,7 @@ var MOB = (process.argv[2] || "mobile") === "mobile";
     var hasPx = await B.ev("!!document.querySelector('[data-cl=\"playx\"]')");
     if (!hasPx) { await tap('[data-clip="' + cid + '"]'); await B.sleep(300); hasPx = await B.ev("!!document.querySelector('[data-cl=\"playx\"]')"); }
     ok(hasPx, "selecting the clip shows 🪕 重ねる・別テイク", hasPx);
-    await tap('[data-cl="playx"]'); await B.sleep(400);
+    await tap('[data-cl="playx"]'); await L.waitFor(B, "UGDaw.state().view === 'play' && UGDawPlay.ui().cid === " + J(cid), { ms: 3000, soft: true, label: "play panel on the clip" });
     var st = await S();
     ok(st.view === "play" && st.cid === cid && st.mode === "dub", "the panel opens on that clip (➕ 重ねる)", st);
     // 🎞️ 別テイク B
@@ -70,13 +71,13 @@ var MOB = (process.argv[2] || "mobile") === "mobile";
     // ✖ やめる・録音中に「🕹️ メニューへ」（DAW を離れる）→ 曲は変わらない
     var tj1 = await tracksJ();
     await tap('[data-pl="rec"]'); r = await L.waitRec(B, "count"); await L.until(B, r.t0 + 0.6, 0.02); await (MOB ? L.strum(B, "down") : L.mstrum(B, "down"));
-    await tap('[data-pl="cancel"]'); await B.sleep(300);
+    await tap('[data-pl="cancel"]'); await L.waitFor(B, "!UGDawPlay.rec() && !UGDaw.isPlaying()", { ms: 2000, soft: true, label: "cancelled, playback stopped" });
     ok((await tracksJ()) === tj1 && !(await B.ev("UGDaw.isPlaying()")), "✖ やめる while recording: the song is unchanged, playback stopped", (await S()).msg);
     await tap('[data-pl="rec"]'); r = await L.waitRec(B, "count"); await L.until(B, r.t0 + 0.6, 0.02); await (MOB ? L.strum(B, "down") : L.mstrum(B, "down"));
     var exits = JSON.parse(await B.ev("JSON.stringify({back: !!document.querySelector('[data-pl=\"back\"][disabled]'), inst: document.querySelectorAll('[data-pl^=\"inst:\"][disabled]').length, outside: Array.prototype.filter.call(document.querySelectorAll('#modal-arcade button'), function(e){var r=e.getBoundingClientRect(); return r.width>0 && !e.disabled && !e.closest('.dpl') && document.elementFromPoint(r.left+r.width/2, r.top+r.height/2)===e;}).map(function(e){return e.textContent.trim().slice(0,12);})})"));
     ok(exits.back && exits.inst === 5 && exits.outside.length === 0, "while recording there is no way out except ■ / ✖ (◀ DAW へ and the instruments are disabled, no other button is reachable)", exits);
     // ゲームセンターを閉じる処理（UGArcade.stop）が録音中に走っても曲は変わらない
-    await B.ev("UGArcade.stop()"); await B.sleep(600);
+    await B.ev("UGArcade.stop()"); await L.waitFor(B, "!UGDawPlay.rec() && !UGDaw.isPlaying()", { ms: 3000, soft: true, label: "stopped by UGArcade.stop" });
     var left = JSON.parse(await B.ev("JSON.stringify({rec: !!UGDawPlay.rec(), playing: UGDaw.isPlaying(), held: Object.keys(UGDawPlay.ui().held).length})"));
     ok(!left.rec && !left.playing && (await tracksJ()) === tj1, "the game center closing while recording (UGArcade.stop): recording cancelled, nothing plays, the song is unchanged", left);
     // DAW にもどる（ゲームセンター → あそぶ）→ 同じ曲
@@ -120,5 +121,5 @@ var MOB = (process.argv[2] || "mobile") === "mobile";
     ok(errs.length === 0, "no console errors", errs);
   } catch (e) { ok(false, "scenario crashed", e.message); }
   console.log(J(L.summary()));
-  await L.stop(B); process.exit(0);
+  await L.stop(B); process.exit(L.exitCode());
 })();

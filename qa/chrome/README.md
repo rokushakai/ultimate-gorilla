@@ -78,6 +78,55 @@ node qa/chrome/run.js --list              # 一覧と基準の件数
 - 消すのは、`UG_QA_WORK/runs/*/profiles/prof-*` の形のものだけです（`env.ownProfile`）。
 - 終わりに `summary.json` の `profilesLeft` が 0 であることを確かめます。
 
+## Chrome の閉じ方・終了コード（2026-12-15 の安定化）
+
+- **Chrome を閉じる順**（`lib/cdp.js` の `B.close()`・自分が起動した Chrome だけ）:
+  1. CDP の `Browser.close` を送り、最大 4 秒、終わるのを待ちます。
+  2. 終わらなければ `SIGTERM` を送り、最大 3 秒待ちます。
+  3. それでも終わらなければ `SIGKILL` を送ります。
+  4. 終わってから、プロフィールを消します。
+- **`lib.stop(B)`**: Chrome を閉じ終えてから、HTTP サーバーを止めます（残った接続も切ります）。
+- **港がふさがっているとき**:
+  - CDP: 起動の前に、その港にもう Chrome がいれば最大 5 秒待ちます。それでもいれば、つながずに失敗にします（ほかの Chrome を操作しません）。
+  - HTTP: 失敗にします（以前は止まったままになりました）。
+- **`run.js` の後片付け**: 1 本ごとに、この実行のプロフィールで残った Chrome だけに `SIGTERM` を送ります。1 秒後にまだいれば `SIGKILL` を送ります。`summary.json` の `chromeKilled`・`chromeSigkill` に数を残します。
+- **ログを残す場所**（`runs/<実行>/out/`）:
+  - `chrome-logs/`: Chrome の stderr です。ふつうに閉じたときは消し、異常に終わったとき（途中で終わった・SIGTERM や SIGKILL が要った）だけ残します。
+  - `diag/`: 診断の JSON です。次のときに書きます。
+    - 待つ処理の時間切れ
+    - click が届かなかった
+    - C4 の長さが外れた
+    - 失敗があった台本のコンソールの記録
+- **終了コード**:
+  - 台本は、失敗が 1 つでもあるとき、または 1 件も確かめなかったときは `1` で終わります（`L.exitCode()`）。以前は 30 本が、失敗があっても `0` で終わっていました。
+  - `run.js` は、件数が基準と同じで、失敗が 0 件で、終了コードが 0 のときだけ合格にします（いままでどおり）。
+- **ゾンビのプロセス**: Chrome の子プロセスは、Chrome を `Browser.close` で閉じれば Chrome が片付けます。それでも、コンテナーの PID 1 が子を回収しない環境では、ゾンビが残ることがあります。これは環境の側の問題で、台本だけでは直せません。
+
+## 待つ処理（`lib/lib.js`）
+
+| 関数 | 上限 | 時間切れのとき |
+|---|---|---|
+| `until(B, t, early, o)` | 目標の時刻までの時間 ＋ 5 秒（`o.ms`）。AudioContext の時計が 3 秒進まない・`t` が数でない、も失敗 | 例外。最後の状態（録音・再生・画面）をログと `diag/` に残す |
+| `waitRec(B, st, ms, o)` | `ms`（既定 20 秒） | 例外（以前は普通のオブジェクトを返していて、呼び出し元が気づかずに `r.t0`（undefined）で待ちつづけることがあった）。`o.soft` のときだけ `{ timeout: true, … }` を返す |
+| `waitFor(B, expr, o)` | `o.ms`（既定 3 秒） | 例外。`o.soft` のときは `{ timeout: true }` を返し、続く `ok()` が失敗になる |
+
+## 観測つきのタップ・押す時間（`lib/cdp.js`）
+
+- **`B.tapObs(sel, o)`**: `B.tap` と同じ間合い（touchStart → 30ms → touchEnd）で押します。あわせて次を記録します。
+  - 押す前: 要素の位置、見えているか、その点で一番上の要素
+  - 届いたイベントの順と時刻（pointerdown・touchstart・pointerup・touchend・mousedown・mouseup・click）
+  - 押しているあいだに要素が描き直しで消えたか
+  - CDP の送信と応答の時間
+  - click が届かなければ `diag/noclick-*.json` を書きます。
+  - やりなおしはしません。DOM の `click()` で代わりに押すこともしません。
+- **使っている所**:
+  - `s13-capo` と `s15-flow` の ⏹（止めて置く）: click が届いたこと、録音が範囲の終わりより前に終わったこと、新しいクリップができたことを、いまある確認の条件に足しました（件数は同じ）。
+  - ほかの台本は、いままでの `B.tap` のままです。
+- **`s4-keys` の押す時間**:
+  - 座標は予定の時刻より前に取ります。予定の時刻に押し、アプリが受けた押下（pointerdown の時刻を、アプリと同じ式で AudioContext の時刻にしたもの）から 0.5 秒（Am は 1.5 秒、ベースはそれぞれの長さ）たってから離します。
+  - 時刻の内訳（Node の CDP の時間・押下と離鍵の時刻・t0・MIDI の tick）を、`piano timing`・`bass timing` の行に出します。
+  - 期待（960tick・差 120tick 未満）は変えていません。
+
 ## Codex Cloud（Linux）で回す
 
 想定する環境は、Debian・Node.js 24・Playwright の Chromium です。

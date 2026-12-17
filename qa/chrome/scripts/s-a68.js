@@ -53,7 +53,7 @@ function barOf(B, t) { return B.ev("UGDawModel.tickToBar(UGDaw.project(), " + t 
   ok((await B.ev("JSON.stringify(UGDaw.project().tracks)")) === j1, tag + " ↷: B again");
   var errs = B.errs().filter(function (e) { return !/favicon/.test(e.t); }); ok(errs.length === 0, tag + " 12/8: no console errors", errs);
   var ovf = await B.ev("document.documentElement.scrollWidth > document.documentElement.clientWidth"); ok(!ovf, tag + " no page overflow");
-  L.stop(B);
+  await L.stop(B);
   // 4. 読み込み中・⏹ で取り消し・時間切れのあとで鳴る（理由）
   B = await page("[12, 8]");
   await B.ev("window.__late = []; UGXmas.needLoad = function(){ return true; }; UGMelody.loadSamples = function(p, cb){ window.__late.push(cb); }; UGDaw.playWait.smp = 1500;");
@@ -67,7 +67,7 @@ function barOf(B, t) { return B.ev("UGDawModel.tickToBar(UGDaw.project(), " + t 
   await press(B, '[data-xa="cmp:rich"]'); s = await waitFor(B, function (x) { return x.playing; }, 5000);
   ok(s.playing && s.cs.which === "rich" && /代わりの音/.test(s.panel), tag + " samples never answer: after the limit C plays with the stand-in sound, reason on the panel", s.panel.slice(0, 200));
   await press(B, '[data-xa="cmpStop"]');
-  L.stop(B);
+  await L.stop(B);
   // 5. 音が止まったまま（iPhone の interrupted に近い）→ 止めて理由・自動でくり返さない・タップで鳴る
   B = await page("[12, 8]");
   await B.ev("(function(){ var c=UGMelody.audioInit(); window.__rs=0; window.__or=AudioContext.prototype.resume; c.suspend(); AudioContext.prototype.resume=function(){ window.__rs++; return new Promise(function(){}); }; UGDaw.playWait.stall=1500; })()"); await B.sleep(300);
@@ -80,14 +80,14 @@ function barOf(B, t) { return B.ev("UGDawModel.tickToBar(UGDaw.project(), " + t 
   ok(s.playing && s.cs.which === "std", tag + " tap B again: plays", s.pos);
   await press(B, '[data-xa="cmpStop"]');
   var errs5 = B.errs().filter(function (e) { return !/favicon/.test(e.t); }); ok(errs5.length === 0, tag + " no console errors", errs5);
-  L.stop(B);
+  await L.stop(B);
   // 6. 4/4: 同じ小節から切りかえ
   B = await page("[4, 4]");
   await press(B, '[data-xa="cmp:std"]'); s = await waitFor(B, function (x) { return x.tick >= 3840 + 400; }, 6000); var b4 = await barOf(B, s.tick);
   await press(B, '[data-xa="cmp:rich"]'); s = await S(B);
   ok(s.playing && s.cs.which === "rich" && b4 >= 1 && s.tick0 === await barT(B, b4), tag + " 4/4: C from the same bar (" + (b4 + 1) + ")", [b4, s.tick0]);
   await press(B, '[data-xa="cmpStop"]');
-  L.stop(B);
+  await L.stop(B);
   console.log(JSON.stringify(L.summary()));
-  process.exit(0);
+  process.exit(L.exitCode());
 })();

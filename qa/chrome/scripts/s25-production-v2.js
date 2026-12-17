@@ -183,5 +183,5 @@ var MOB = !process.env.PC, UPTO = Number(process.env.UPTO || 99);
   console.log("STAGES " + JSON.stringify(Q.R.stages.map(function (s) { return { n: s.name, taps: s.taps, sel: s.sel, input: s.input, perf: s.perf, views: s.views, tabs: s.tabs }; })));
   fs.writeFileSync(path.join(require("../lib/env").out("results"), "s25-" + (MOB ? "mobile" : "pc") + ".json"), JSON.stringify(Q.R, null, 1));
   console.log(JSON.stringify(L.summary()));
-  await L.stop(B); process.exit(0);
+  await L.stop(B); process.exit(L.exitCode());
 })();

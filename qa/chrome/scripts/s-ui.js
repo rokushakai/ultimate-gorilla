@@ -68,7 +68,7 @@ function ok(c, name, d) { RES.push({ pass: !!c, name: name, detail: d }); consol
     var errs = B.errs().filter(function (e) { return !/favicon/.test(e.t); }); ok(errs.length === 0, "no console errors", errs);
     var warns = B.log.filter(function (e) { return e.k !== "EXC" && e.k !== "error" && e.k !== "LOG-error"; }); console.log("  (warnings: " + warns.length + ") " + JSON.stringify(warns.slice(0, 5)).slice(0, 600));
   } catch (e) { ok(false, "scenario stopped", e.message); }
-  try { B.close(); } catch (e) {} if (srv) { srv.close(); }
+  try { await B.close(); } catch (e) {} if (srv) { srv.close(); }
   await C.sleep(800); try { fs.rmSync(prof, { recursive: true, force: true }); } catch (e) {}
   var f = RES.filter(function (r) { return !r.pass; }); console.log(JSON.stringify({ pass: RES.length - f.length, fail: f.length }));
   process.exit(f.length ? 1 : 0);

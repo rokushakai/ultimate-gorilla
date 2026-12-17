@@ -27,5 +27,5 @@ var L = require("../lib/lib"), ok = L.ok;
   } catch (e) { ok(false, "scenario crashed", e.message); }
   console.log(JSON.stringify(L.summary()));
   if (B) { await L.stop(B); }
-  process.exit(0);
+  process.exit(L.exitCode());
 })();

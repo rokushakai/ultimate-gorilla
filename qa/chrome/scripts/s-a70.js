@@ -46,8 +46,8 @@ var OVER = "function(proj){var tid=UGArr.melodyPick(UGDaw.project(),'').id,mm=UG
     var errs = B.errs().filter(function (e) { return !/favicon/.test(e.t); }); ok(errs.length === 0, tag + " no console errors", errs);
     ok(!(await B.ev("document.documentElement.scrollWidth > document.documentElement.clientWidth")), tag + " no page overflow");
     await B.shot(path.join(require(path.join(__dirname, "..", "lib", "env")).out("shots"), "shot-a70-" + (MOB ? "mobile" : "pc") + ".png"));
-    L.stop(B);
-  } catch (e) { ok(false, tag + " scenario stopped", e.message); try { L.stop(B); } catch (e2) {} }
+    await L.stop(B);
+  } catch (e) { ok(false, tag + " scenario stopped", e.message); try { await L.stop(B); } catch (e2) {} }
   console.log(JSON.stringify(L.summary()));
-  process.exit(0);
+  process.exit(L.exitCode());
 })();

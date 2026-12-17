@@ -44,8 +44,8 @@ function waitFile(dir, re) { var t = Date.now(); return new Promise(function (re
     ok(fMid && same, tag + " the saved MIDI is byte-identical to the export the check read back", fMid && path.basename(fMid));
     ok((await B.ev("JSON.stringify(UGDaw.project())")) === j0, tag + " the song is unchanged");
     var errs = B.errs().filter(function (e) { return !/favicon/.test(e.t); }); ok(errs.length === 0, tag + " no console errors", errs);
-    L.stop(B);
-  } catch (e) { ok(false, tag + " scenario stopped", e.message); try { L.stop(B); } catch (e2) {} }
+    await L.stop(B);
+  } catch (e) { ok(false, tag + " scenario stopped", e.message); try { await L.stop(B); } catch (e2) {} }
   console.log(JSON.stringify(L.summary()));
-  process.exit(0);
+  process.exit(L.exitCode());
 })();

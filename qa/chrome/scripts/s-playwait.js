@@ -29,7 +29,7 @@ function moved(s) { return s.pos !== "1.1" && /^\d+\.\d+$/.test(s.pos); }
     ok(!sp.playing && s.playing && moved(s), tag + " " + cases[i][0] + ": ⏸ then ▶ continues", [sp.pos, s.pos]);
     if (cases[i][1] === "band") { var p0 = s.pos; await B.ev("(function(){var sn=UGDaw.xmas.host.snapAll(); var p=UGDaw.project(); p.ext=p.ext||{}; UGDaw.xmas.host.commit(sn,'コード');})()"); s = await waitFor(B, function (x) { return x.playing && x.pos !== p0; }, 3000); ok(s.playing && moved(s), tag + " chord change while playing: keeps playing", [p0, s.pos]); }
     var errs = B.errs().filter(function (e) { return !/favicon/.test(e.t); }); ok(errs.length === 0, tag + " " + cases[i][1] + ": no console errors", errs);
-    L.stop(B);
+    await L.stop(B);
   }
   // 2. 楽器の録音が返ってこない
   B = await page("smpHang", "[12, 8]", "band"); await B.ev("window.__late = []; UGMelody.loadSamples = function(p, cb){ window.__late.push(cb); }; UGDaw.diag.clear();"); s0 = await S(B); await press(B, '[data-act="play"]');
@@ -37,7 +37,7 @@ function moved(s) { return s.pos !== "1.1" && /^\d+\.\d+$/.test(s.pos); }
   s = await waitFor(B, moved, 5000); ok(s.playing && moved(s) && /代わりの音/.test(s.shown) && s.steps.join() === "waitSmp,smpTimeout,ok" && s.song === s0.song, tag + " …plays with the stand-in sound after the limit, reason on screen, song unchanged", s);
   await press(B, '[data-act="stop"]'); var nl = Number(await B.ev("window.__late.length")); await B.ev("window.__late.forEach(function(f){ if (typeof f === 'function') { f(); } })"); await B.sleep(2800); s = await S(B);
   ok(nl > 0 && !s.playing && s.steps.join() === "waitSmp,smpTimeout,ok", tag + " samples answer late (after the timeout and ⏹): the stopped song does not start by itself", [nl, s.playing, s.steps]);
-  L.stop(B);
+  await L.stop(B);
   // 3. リミッターのワークレットが返ってこない（前は無期限）・⏹ で取り消し
   B = await page("limHang", "[12, 8]", "chords");
   await B.ev("(function(){ var p=UGDaw.project(); if(!p.master){p.master={vol:80,rev:0,dly:0,fx:{items:[]}};} if(!p.master.fx){p.master.fx={items:[]};} UGDawModel.fxSet(p.master,'lim','on',true); AudioWorklet.prototype.addModule = function(){ return new Promise(function(){}); }; UGDaw.diag.clear(); })()");
@@ -47,7 +47,7 @@ function moved(s) { return s.pos !== "1.1" && /^\d+\.\d+$/.test(s.pos); }
   ok(!s.playing && !/準備しています/.test(s.shown) && !s2.playing && s2.steps.join() === "waitLim", tag + " ⏹ while waiting: cancelled, message cleared, nothing starts later", [s.shown, s2.steps]);
   await B.ev("UGDaw.diag.clear()"); await press(B, '[data-act="play"]');
   s = await waitFor(B, moved, 5000); ok(s.playing && moved(s) && /リミッターなし/.test(s.shown) && s.steps.join() === "waitLim,limTimeout,ok", tag + " ▶ again: after the limit plays without the limiter, reason on screen (was: forever)", s);
-  L.stop(B);
+  await L.stop(B);
   // 4. AudioContext が止まったまま（resume が効かない）→ 止めて理由 → 音が戻ったら ▶ で鳴る
   B = await page("ctxStuck", "[12, 8]", "band");
   await B.ev("(function(){ var c=UGMelody.audioInit(); window.__rs = 0; window.__origResume = AudioContext.prototype.resume; c.suspend(); AudioContext.prototype.resume = function(){ window.__rs++; return new Promise(function(){}); }; UGDaw.diag.clear(); })()"); await B.sleep(300);
@@ -60,7 +60,7 @@ function moved(s) { return s.pos !== "1.1" && /^\d+\.\d+$/.test(s.pos); }
   await B.ev("AudioContext.prototype.resume = window.__origResume;"); await press(B, '[data-act="play"]');
   s = await waitFor(B, moved, 5000); ok(s.playing && moved(s) && s.ctx === "running" && s.msg === "", tag + " ▶ again (tap) resumes the sound and plays", s);
   var errs4 = B.errs().filter(function (e) { return !/favicon/.test(e.t); }); ok(errs4.length === 0, tag + " no console errors", errs4);
-  L.stop(B);
+  await L.stop(B);
   console.log(JSON.stringify(L.summary()));
-  process.exit(0);
+  process.exit(L.exitCode());
 })();

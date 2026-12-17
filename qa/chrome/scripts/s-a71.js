@@ -66,8 +66,8 @@ function CH(pr) { return "(function(){var o={},i,pr=" + JSON.stringify(pr) + ";f
     ok(!(await B.ev("document.documentElement.scrollWidth > document.documentElement.clientWidth")), tag + " no page overflow");
     await tap('[data-xa="fav:' + fid + '"]'); await B.shot(path.join(require(path.join(__dirname, "..", "lib", "env")).out("shots"), "shot-a71-use-" + (MOB ? "mobile" : "pc") + ".png"));
     await B.ev("try{localStorage.removeItem('ultimateGorillaArrFavV1')}catch(e){} 1");
-    L.stop(B);
-  } catch (e) { ok(false, tag + " scenario stopped", e.message); try { L.stop(B); } catch (e2) {} }
+    await L.stop(B);
+  } catch (e) { ok(false, tag + " scenario stopped", e.message); try { await L.stop(B); } catch (e2) {} }
   console.log(JSON.stringify(L.summary()));
-  process.exit(0);
+  process.exit(L.exitCode());
 })();

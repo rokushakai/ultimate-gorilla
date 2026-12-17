@@ -17,7 +17,7 @@ async function phase(root, fn) {
   // 静かに閉じる（保存をディスクに書かせる）→ SingletonLock が消えるのを待つ
   try { await Promise.race([B.send("Browser.close"), C.sleep(3000)]); } catch (e) {}
   var k; for (k = 0; k < 40 && fs.existsSync(path.join(PROF, "SingletonLock")); k++) { await C.sleep(250); }
-  try { B.close(); } catch (e) {} await new Promise(function (r) { srv.close(r); }); await C.sleep(500);
+  try { await B.close(); } catch (e) {} await new Promise(function (r) { srv.close(r); }); await C.sleep(500);
 }
 function lsDump() { return "JSON.stringify((function(){var o={},i,k; for(i=0;i<localStorage.length;i++){k=localStorage.key(i); o[k]=localStorage.getItem(k);} return o;})())"; }
 (async function () {

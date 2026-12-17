@@ -99,5 +99,5 @@ if (require.main !== module) { return; }
   var errs = B.errs().filter(function (e) { return !/favicon/.test(e.t); });
   ok(errs.length === 0, "no console errors", errs);
   console.log(J(L.summary()));
-  await L.stop(B); process.exit(0);
+  await L.stop(B); process.exit(L.exitCode());
 })();

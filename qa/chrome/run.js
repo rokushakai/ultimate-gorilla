@@ -63,13 +63,19 @@ var miss = sel.map(function (x) { return NEEDS_OLD[x.r[0]]; }).filter(function (
 if (miss.length) { console.log("old versions missing in " + E.OLD + ": " + miss.join(", ") + " — run: node qa/chrome/old-versions.js"); process.exit(2); }
 
 // この実行のプロフィールで動いている Chrome を止めて、プロフィールを消す（ほかの Chrome には触らない）
-function cleanup() {
-  var killed = 0, removed = 0, ps = "";
+//   台本はふつう自分で閉じる（Browser.close）。ここは残ったときだけ: SIGTERM → 1 秒待つ → まだいれば SIGKILL
+function ownChromes() {
+  var ps = "", pids = [];
   try { ps = cp.execFileSync("ps", ["-eo", "pid=,args="], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }); } catch (e) {}
-  ps.split("\n").forEach(function (l) { var m = l.match(/^\s*(\d+)\s+(.*)$/); if (m && m[2].indexOf("--user-data-dir=" + PROFS + path.sep) >= 0 && Number(m[1]) !== process.pid) { try { process.kill(Number(m[1]), "SIGKILL"); killed++; } catch (e) {} } });
-  if (killed) { cp.spawnSync("sleep", ["1"]); }
+  ps.split("\n").forEach(function (l) { var m = l.match(/^\s*(\d+)\s+(.*)$/); if (m && m[2].indexOf("--user-data-dir=" + PROFS + path.sep) >= 0 && Number(m[1]) !== process.pid) { pids.push(Number(m[1])); } });
+  return pids;
+}
+function cleanup() {
+  var killed = 0, removed = 0, left = ownChromes(), hard = 0;
+  left.forEach(function (pid) { try { process.kill(pid, "SIGTERM"); killed++; } catch (e) {} });
+  if (killed) { cp.spawnSync("sleep", ["1"]); ownChromes().forEach(function (pid) { try { process.kill(pid, "SIGKILL"); hard++; } catch (e) {} }); if (hard) { cp.spawnSync("sleep", ["1"]); } }
   if (fs.existsSync(PROFS)) { fs.readdirSync(PROFS).forEach(function (n) { var p = path.join(PROFS, n); if (E.ownProfile(p)) { fs.rmSync(p, { recursive: true, force: true }); removed++; } }); }
-  return { killed: killed, removed: removed };
+  return { killed: killed, hard: hard, removed: removed };
 }
 
 var env0 = {
@@ -94,9 +100,9 @@ for (i = 0; i < sel.length; i++) {
   var m = text.match(/"pass":(\d+),"fail":(\d+)/g), last = m ? m[m.length - 1].match(/(\d+)/g).map(Number) : null;
   var c = cleanup(), sec = Math.round((Date.now() - t0) / 1000);
   var pass = last ? last[0] : null, fail = last ? last[1] : null, good = pass === r[4] && fail === 0 && res.status === 0;
-  rows.push({ no: no, name: r[0], mode: r[5], pass: pass, fail: fail, expect: r[4], ok: good, exit: res.status, sec: sec, log: path.basename(log), chromeKilled: c.killed });
+  rows.push({ no: no, name: r[0], mode: r[5], pass: pass, fail: fail, expect: r[4], ok: good, exit: res.status, signal: res.signal || null, sec: sec, log: path.basename(log), chromeKilled: c.killed, chromeSigkill: c.hard });
   TSV.push([no, r[0], r[5], pass === null ? "-" : pass, fail === null ? "-" : fail, r[4], good ? "ok" : "NG", res.status, sec, path.basename(log)].join("\t"));
-  console.log(String(no).padStart(2) + " " + (good ? "ok  " : "NG  ") + r[0].padEnd(18) + " " + r[5].padEnd(6) + " " + (pass === null ? "no result" : pass + "/" + (pass + fail)) + (pass !== r[4] ? "  (expect " + r[4] + ")" : "") + "  " + sec + "s" + (c.killed ? "  [killed " + c.killed + " leftover Chrome]" : ""));
+  console.log(String(no).padStart(2) + " " + (good ? "ok  " : "NG  ") + r[0].padEnd(18) + " " + r[5].padEnd(6) + " " + (pass === null ? "no result" : pass + "/" + (pass + fail)) + (pass !== r[4] ? "  (expect " + r[4] + ")" : "") + "  " + sec + "s" + (c.killed ? "  [leftover Chrome: SIGTERM " + c.killed + (c.hard ? ", SIGKILL " + c.hard : "") + "]" : "") + (res.status !== 0 ? "  exit " + res.status + (res.signal ? " " + res.signal : "") : ""));
 }
 fs.writeFileSync(path.join(E.RUNDIR, "results.tsv"), TSV.join("\n") + "\n");
 var tot = rows.reduce(function (a, x) { a.pass += x.pass || 0; a.fail += x.fail || 0; a.expect += x.expect; a.ng += x.ok ? 0 : 1; a.sec += x.sec; return a; }, { pass: 0, fail: 0, expect: 0, ng: 0, sec: 0 });
