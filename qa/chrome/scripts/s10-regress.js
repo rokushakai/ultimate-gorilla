@@ -37,10 +37,20 @@ var L = require("../lib/lib"), ok = L.ok, C = require("../lib/cdp"), boot = requ
     await B.tap('[data-ar="addTrack"]'); await B.sleep(300); await B.tap('[data-ar="addPlayG"]'); await B.sleep(500);
     await B.tap('[data-pl="ch:C"]');
     await B.tap('[data-pl="rec"]'); var r = await L.waitRec(B, "count");
-    await L.until(B, r.t0 + 0.3, 0.02); await L.strum(B, "down", 8); await L.until(B, r.t0 + 1.5, 0.02); await L.strum(B, "up", 8);
-    await B.tap('[data-pl="stop"]'); await B.sleep(500);
-    var g = JSON.parse(await B.ev("(function(){var u=UGDawPlay.ui(), f=u.last?UGDawModel.findClip(UGDaw.project(),u.last.cid):null; return JSON.stringify({n: f?f.clip.notes.length:0, inst: f?f.clip.ext.perf.inst:'', p: f?f.clip.notes.map(function(n){return n[2];}):[], t: f?f.track.name:''});})()"));
-    ok(g.inst === "gtr" && g.n >= 8 && g.p.slice(0, 5).join(",") === "48,52,55,60,64", "🎸 guitar by touch: C (x32010) down = 48 52 55 60 64, then up; ■ 止めて置く keeps what was played", g);
+    // 最後のこすり（上）は ⏹ の直前なので、離す前に指を止める（fling を起こさない。README「こすり終わりの指」）。1 回目のこすりは前のまま
+    var gts = await L.gtBegin(B);
+    await L.until(B, r.t0 + 0.3, 0.02); await L.strum(B, "down", 8); await L.until(B, r.t0 + 1.5, 0.02); var sm = await L.strum(B, "up", 8, { holdMs: L.FLING_HOLD_MS, obs: true });
+    // ⏹: 観測つきのタップ。click が届いて、録音が終わり、新しいクリップができたことを確かめる（DOM の click()・内部 API・やりなおしは使わない）
+    var c0 = JSON.parse(await B.ev("JSON.stringify([].concat.apply([], UGDaw.project().tracks.map(function(t){return t.clips.map(function(c){return c.id;});})))"));
+    var so = await B.tapObs('[data-pl="stop"]', { label: "s10-stop" });
+    var end = await L.waitRec(B, null, 2500, { soft: true }); await B.sleep(500);
+    var g = JSON.parse(await B.ev("(function(){var u=UGDawPlay.ui(), f=u.last?UGDawModel.findClip(UGDaw.project(),u.last.cid):null; return JSON.stringify({last: u.last?u.last.cid:'', n: f?f.clip.notes.length:0, inst: f?f.clip.ext.perf.inst:'', p: f?f.clip.notes.map(function(n){return n[2];}):[], t: f?f.track.name:'', rec: UGDawPlay.rec() ? UGDawPlay.rec().state : null});})()"));
+    var gst = await L.gtEnd(B, gts, "s10-stop");
+    var stopOk = so.clicked && so.clickOnEl && !(end && end.timeout) && g.rec === null && !!g.last && c0.indexOf(g.last) < 0;
+    var sdet = { strum: sm, gestures: gst, clicked: so.clicked, clickOnEl: so.clickOnEl, order: so.order, removedAt: so.removedAt, ended: !(end && end.timeout), newClip: !!g.last && c0.indexOf(g.last) < 0 };
+    console.log("   stop tap:", JSON.stringify(sdet));
+    if (!stopOk) { console.log("   stop diag: " + (so.diag || B.diag("s10-stop-fail", { tap: so, after: g, before: c0, end: end }))); }
+    ok(stopOk && g.inst === "gtr" && g.n >= 10 && g.p.slice(0, 5).join(",") === "48,52,55,60,64" && g.p.slice(5, 10).join(",") === "64,60,55,52,48", "🎸 guitar by touch: C (x32010) down = 48 52 55 60 64, then up = 64 60 55 52 48; ⏹ tap fired click, recording ended, a new clip keeps what was played", { g: g, stop: sdet });
     // テンポ 90 → 60（3 小節目から）の 6/8 で 🎵 c8（付点 4 分ダウン）
     await B.ev("UGDaw.stop(); UGDaw.state().cue = 0"); await B.tap('[data-pl="mode:new"]');
     if (!(await B.ev("UGDawPlay.ui().auto"))) { await B.tap('[data-pl="auto"]'); }

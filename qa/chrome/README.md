@@ -30,7 +30,7 @@
 | `UG_QA_WORK` | OS の一時フォルダー/`ug-qa-chrome` | 一時の作業場所。**リポジトリの外**であること（中だと止まる） |
 | `UG_QA_OLD` | `UG_QA_WORK/old` | 旧版の置き場所 |
 | `UG_QA_RUN` | 日時と pid | 実行の名前（結果のフォルダー名） |
-| `UG_QA_GTRACE` | なし | `1` のとき、こすり → タップ の所（s5・s13・s15・s18・s24・s25）で Chrome のジェスチャーをトレースし、`gestures <名前>:` の行と `diag/gestures-*.json` に出す（診断用。判定は変えない） |
+| `UG_QA_GTRACE` | なし | `1` のとき、こすり → タップ の所（s5・s10・s13・s15・s18・s24・s25）で Chrome のジェスチャーをトレースし、`gestures <名前>:` の行と `diag/gestures-*.json` に出す（診断用。判定は変えない） |
 | `UG_VER` | `index.html` の `?v=` | `s-ui`・`s-a69-matrix` が確かめる版。公開の前は `UG_VER=3.18` のように、出したい版を渡す |
 
 ## 回し方（Mac・Linux 共通）
@@ -124,7 +124,8 @@ node qa/chrome/run.js --list              # 一覧と基準の件数
 - **使っている所**:
   - `s13-capo` と `s15-flow` の ⏹（止めて置く）: click が届いたこと、録音が範囲の終わりより前に終わったこと、新しいクリップができたことを、いまある確認の条件に足しました（件数は同じ）。
   - `s5-takes` の ✖（390px）・`s18-a53-55` の ⏪: click が届いたことを、いまある確認の条件に足しました（件数は同じ）。ログの `cancel tap:`・`rkeep tap:` の行。
-  - `s24-production`・`s25-production-v2` の 次の楽器・🎯 すぐ補正 50%: 観測だけ（`lib/prodlib.js` の `tap(…, { obs: true })`・ログの `tap obs` の行）。判定は今までどおり、その後の確認で出る。
+  - `s10-regress` の ⏹: click が届いたこと、録音が終わったこと、新しいクリップができたこと、上へのこすりの音（64 60 55 52 48）を、いまあるギターの確認の条件に足しました（件数は同じ 6 件）。ログの `stop tap:` の行。
+  - `s24-production`・`s25-production-v2` の 次の楽器 🎸・🎯 すぐ補正 50%: `lib/prodlib.js` の `tap(…, { obs: true, need: true })`。click が届かなければ `L.block` で止めます（catch が失敗を 1 件記録し、続きは未判定）。🎹🔊🥁 は観測だけ（`need` なし）。ログの `tap obs` の行。
   - ほかの台本は、いままでの `B.tap` のままです。
 - **`s4-keys` の押す時間**:
   - 座標は予定の時刻より前に取ります。予定の時刻に押し、アプリが受けた押下（pointerdown の時刻を、アプリと同じ式で AudioContext の時刻にしたもの）から 0.5 秒（Am は 1.5 秒、ベースはそれぞれの長さ）たってから離します。
@@ -152,7 +153,9 @@ node qa/chrome/run.js --list              # 一覧と基準の件数
   | `s15-flow` | ⏹（直前の 2 回目のこすりだけ） | する | 同上 |
   | `s5-takes` | ✖ やめる（390px） | する | Mac の台本の中のトレースで、✖ の直前に FlingStart → FlingCancel を確認（同じ前提）。PC はマウスなので fling なし |
   | `s18-a53-55` | ⏪ 残す（3 回目のこすりだけ） | する | 同上（390px・PC とも） |
-  | `s24-production`・`s25-production-v2` | 次の楽器 🎸🎹🔊🥁・🎯 すぐ補正 50% | **しない**（観測だけ） | 390px では 🎸🎹・🎯 の前に fling が残っている（約 0.9 秒後の FlingCancel）。PC はマウスで fling なし。Linux の失敗と同じ原因かは未確定なので、録音のこすり（数十回）は変えない |
+  | `s10-regress` | ⏹（最後の上へのこすりだけ） | する | Linux（Codex 第 3 回）で click 欠落を確認 |
+  | `s24-production`・`s25-production-v2` | 次の楽器 🎸（ウクレレ 4 小節の最後のこすりだけ）・🎯 すぐ補正 50%（2 小節目の録り直しの最後のこすりだけ） | する（390px のタッチだけ） | Linux（Codex 第 3 回）で FlingStart → FlingCancel → FilterTapSuppression → click 欠落を確認。`strums()` の 5 つ目の引数で最後のこすりにだけ渡す（ほかの数十回のこすりは時刻どおり・すぐ離す）。最後のこすりは録音の範囲の終わりより前に終わる |
+  | 同上 | 次の楽器 🎹🔊🥁 | **しない**（観測だけ） | 原因を確認していない。PC はマウスで fling なし |
 - **してはいけないこと**（いまもしていない）: DOM の `click()` で代わりに押す・内部の API で止める・押しなおす・タッチの試験をマウスにする・期待や許容を広げる。
 
 ## 続きが成り立たないとき（`L.block`）・未判定
@@ -163,7 +166,7 @@ node qa/chrome/run.js --list              # 一覧と基準の件数
   - 続きの確認は数えない。`run.js` は **未判定 ＝ 基準の件数 − 合格 − 失敗** を本ごとに出し、止めた理由を `[blocked: …]` で出す（`summary.json` の `unjudged`・`blocked`）。
   - 続きと関係なく確かめられる「コンソールのエラー」は、止めたあとも確かめる。
   - 終了コードは 1。合格の決め方（件数・失敗 0・終了コード 0）は変えていない。
-- 使っている所: `s5-takes`（✖ やめる）・`s15-flow`（⏹・✂️ の画面）・`s18-a53-55`（⏪ 残す）。
+- 使っている所: `s5-takes`（✖ やめる）・`s15-flow`（⏹・✂️ の画面）・`s18-a53-55`（⏪ 残す）・`s24-production`・`s25-production-v2`（次の楽器 🎸・🎯 50% の click が届かないとき。`prodlib` の `tap(…, { need: true })`）。
 
 ## Codex Cloud（Linux）で回す
 

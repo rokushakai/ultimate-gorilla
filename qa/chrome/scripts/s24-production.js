@@ -51,17 +51,19 @@ var MOB = !process.env.PC, UPTO = Number(process.env.UPTO || 99);
     await tap("🪕 弾いて重ねる", '[data-xb="toPlay"]', 600);
     var CH = ["C", "Am", "F", "G"];
     // 12/8・BPM 120: 1 小節 3 秒・付点 4 分 0.75 秒。小節の頭でコードのチップ（演奏）→ 付点 4 分ごとにこする（少しずらす ＝ 人の手）
-    function strums(bars, from, jit, dir) { var a = [], b, k; for (b = 0; b < bars; b++) { (function (bb) { a.push([bb * 3 - 0.12, async function () { await B.tap('[data-pl="ch:' + CH[(from + bb) % 4] + '"]'); Q.perf(1); }]); })(b); for (k = 0; k < 4; k++) { (function (bb, kk) { a.push([bb * 3 + kk * 0.75 + (jit ? jit[(bb * 4 + kk) % jit.length] : 0), async function () { await (MOB ? L.strum(B, dir && kk % 2 ? "up" : "down", 5) : L.mstrum(B, dir && kk % 2 ? "up" : "down", 5)); Q.perf(1); }]); })(b, k); } } return a; }
+    function strums(bars, from, jit, dir, last) { var a = [], b, k; for (b = 0; b < bars; b++) { (function (bb) { a.push([bb * 3 - 0.12, async function () { await B.tap('[data-pl="ch:' + CH[(from + bb) % 4] + '"]'); Q.perf(1); }]); })(b); for (k = 0; k < 4; k++) { (function (bb, kk) { a.push([bb * 3 + kk * 0.75 + (jit ? jit[(bb * 4 + kk) % jit.length] : 0), async function () { var fin = !!last && bb === bars - 1 && kk === 3, d = dir && kk % 2 ? "up" : "down"; if (MOB) { var tm = await L.strum(B, d, 5, fin ? last.o : undefined); if (fin) { last.tm = tm; } } else { await L.mstrum(B, d, 5); } Q.perf(1); }]); })(b, k); } } return a; }
     await ev("UGDaw.playp.host.autoLat = function () { return 0; }; UGDawPlay.ui().manual = 0;");
     var gt1 = await L.gtBegin(B); // ジェスチャーのトレース（UG_QA_GTRACE=1 のときだけ）: こすりの録音 → 次の楽器のタップ
-    await Q.rec("ウクレレ 4 小節", strums(4, 0, [0.02, -0.03, 0.04, 0.0, -0.02, 0.03], false));
+    var last1 = { o: { holdMs: L.FLING_HOLD_MS, obs: true } }; // 次の楽器 🎸 の直前のこすりだけ、離す前に指を止める（fling を起こさない）
+    await Q.rec("ウクレレ 4 小節", strums(4, 0, [0.02, -0.03, 0.04, 0.0, -0.02, 0.03], false, last1));
+    console.log("   last strum before nInst-gtr: " + J(last1.tm || null));
     var u1 = JSON.parse(await ev("(function(){var l=UGDawPlay.ui().last, f=l?UGDawModel.findClip(UGDaw.project(), l.cid):null; return JSON.stringify(f?{cid:f.clip.id, start:f.clip.start, len:f.clip.len, n:f.clip.notes.length, perf:UGDawPlay.perfState(f.clip), track:f.track.name}:null);})()"));
     ok(u1 && u1.start === 0 && u1.len === 4 * 5760 && u1.n >= 48 && u1.perf === "ok", "ukulele recorded: a new 4-bar 12/8 clip with string data", u1);
     var UKE = u1.cid;
     if (UPTO <= 4) { throw new Error("STOP"); }
     Q.stage("5 ギター・ピアノ・ベース・ドラムを足す");
     async function visKeys(attr) { return JSON.parse(await ev("JSON.stringify([].slice.call(document.querySelectorAll('[" + attr + "]')).filter(function(e){var r=e.getBoundingClientRect(); return r.width>0&&r.height>0;}).map(function(e){return e.getAttribute('" + attr + "');}))")); }
-    await tap("次の楽器 🎸", '[data-pl="nInst:gtr"]', 400, { obs: true, gt: gt1, label: "nInst-gtr" });
+    await tap("次の楽器 🎸", '[data-pl="nInst:gtr"]', 400, { obs: true, need: true, gt: gt1, label: "nInst-gtr" });
     var c0 = await ev("JSON.stringify(UGDaw.state().cue)"); void c0;
     var gt2 = await L.gtBegin(B);
     await Q.rec("ギター 4 小節", strums(4, 0, [0.03, -0.02, 0.01, 0.04], true));
@@ -104,14 +106,15 @@ var MOB = !process.env.PC, UPTO = Number(process.env.UPTO || 99);
     ok(JSON.parse(await ev("JSON.stringify(UGDawPlay.takesOf(UGDawModel.findClip(UGDaw.project(), " + J(UKE) + ").clip).cur)")) === "A", "compared A / B by ear-play buttons and chose A");
     // ---------- 7. 部分録り直し（2 小節目）----------
     Q.stage("7 部分録り直し（2 小節目）");
-    var npn = await ev("!!document.querySelector('[data-pl=\"nPunch:2\"]')"), gt3 = await L.gtBegin(B);
-    if (npn) { await tap("この小節だけ 2", '[data-pl="nPunch:2"]', 100); var pr = await L.waitRec(B, "count"), pk; for (pk = 0; pk < 4; pk++) { await L.until(B, pr.t0 + pk * 0.75 + 0.01, 0.03); if (pk === 0) { await B.tap('[data-pl="ch:Am"]'); Q.perf(1); } await (MOB ? L.strum(B, "down", 5) : L.mstrum(B, "down", 5)); Q.perf(1); } await L.waitRec(B, null, 30000); await B.sleep(300); }
-    else { await tap("✂️ 一部を録り直す", '[data-pl="mode:punch"]', 300); await pick("何小節目から 2", ".dpl-pbar", "2"); await Q.rec("2 小節目", strums(1, 1, [0.01], false)); }
+    var npn = await ev("!!document.querySelector('[data-pl=\"nPunch:2\"]')"), gt3 = await L.gtBegin(B), last3 = { o: { holdMs: L.FLING_HOLD_MS, obs: true } }; // 🎯 50% の直前のこすりだけ、離す前に指を止める
+    if (npn) { await tap("この小節だけ 2", '[data-pl="nPunch:2"]', 100); var pr = await L.waitRec(B, "count"), pk; for (pk = 0; pk < 4; pk++) { await L.until(B, pr.t0 + pk * 0.75 + 0.01, 0.03); if (pk === 0) { await B.tap('[data-pl="ch:Am"]'); Q.perf(1); } if (MOB) { var tm3 = await L.strum(B, "down", 5, pk === 3 ? last3.o : undefined); if (pk === 3) { last3.tm = tm3; } } else { await L.mstrum(B, "down", 5); } Q.perf(1); } await L.waitRec(B, null, 30000); await B.sleep(300); }
+    else { await tap("✂️ 一部を録り直す", '[data-pl="mode:punch"]', 300); await pick("何小節目から 2", ".dpl-pbar", "2"); await Q.rec("2 小節目", strums(1, 1, [0.01], false, last3)); }
+    console.log("   last strum before nQz-50: " + J(last3.tm || null));
     tk = JSON.parse(await ev("JSON.stringify(UGDawPlay.takesOf(UGDawModel.findClip(UGDaw.project(), " + J(UKE) + ").clip))"));
     ok(tk.ok && tk.list.length === 3 && tk.cur === "C", "punch on bar 2 = new take C (A and B kept)", { list: tk.list && tk.list.map(function (x) { return x.id; }), cur: tk.cur, way: npn ? "nPunch:2 (1 tap)" : "mode:punch" });
     // ---------- 8. タイミング補正（A48）----------
     Q.stage("8 タイミング補正 50%");
-    await tap("🎯 すぐ補正 50%", '[data-pl="nQz:50"]', 400, { obs: true, gt: gt3, label: "nQz-50" });
+    await tap("🎯 すぐ補正 50%", '[data-pl="nQz:50"]', 400, { obs: true, need: true, gt: gt3, label: "nQz-50" });
     var qz = JSON.parse(await ev("(function(){var c=UGDawModel.findClip(UGDaw.project(), " + J(UKE) + ").clip, q=UGDawPlay.qzOf(c); return JSON.stringify(q?{amt:q.amt, grid:q.grid, n:q.moves.length}:null);})()"));
     ok(qz && qz.amt === 50 && qz.n > 0, "A48 correction 50% on take C (12/8)", qz);
     if (UPTO <= 8) { throw new Error("STOP"); }
