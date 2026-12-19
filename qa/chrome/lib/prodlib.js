@@ -9,7 +9,17 @@ module.exports = function (B) {
   async function count(kind, label, w0) { var w1 = await where(); R.cur[kind]++; var sv = w0.v !== w1.v, st = w1.v === "xmas" && w0.v === "xmas" && w0.t !== w1.t; if (sv) { R.cur.views++; } if (st) { R.cur.tabs++; } R.cur.steps.push(kind[0] + ":" + label + (sv ? " [" + w0.v + "→" + w1.v + "]" : "") + (st ? " {" + w0.t + "→" + w1.t + "}" : "")); }
   async function vis(sel) { await B.ev("(function(){var e=document.querySelector(" + J(sel) + "); if(e){e.scrollIntoView({block:'center', inline:'center'});}})()"); return B.ev("(function(){var e=document.querySelector(" + J(sel) + "); if(!e) return false; var r=e.getBoundingClientRect(); return r.width>0&&r.height>0&&!e.disabled;})()"); }
   // 押す（ボタン・チップ）
-  async function tap(label, sel, wait) { var w0 = await where(); if (!(await vis(sel))) { throw new Error("押せない: " + label + " " + sel + " @" + w0.v + "/" + w0.t); } await B.tap(sel); await B.sleep(wait || 250); await count("taps", label, w0); }
+  //   o.obs: 観測つきのタップ（B.tapObs: click が届いたか・イベントの順をログに出す。届かなくても やりなおさない・失敗はその後の確認で出る）。o.gt: L.gtBegin の戻り（ジェスチャーのトレースをここで閉じる）
+  async function tap(label, sel, wait, o) {
+    var w0 = await where(); if (!(await vis(sel))) { throw new Error("押せない: " + label + " " + sel + " @" + w0.v + "/" + w0.t); }
+    if (o && o.obs) {
+      var so = await B.tapObs(sel, { label: o.label || label });
+      var g = o.gt ? await L.gtEnd(B, o.gt, o.label || "tap") : null;
+      console.log("   tap obs " + label + ": " + J({ clicked: so.clicked, clickOnEl: so.clickOnEl, order: so.order, removedAt: so.removedAt, hitIsEl: so.pre && so.pre.hitIsEl, gestures: g }));
+      R.obs = R.obs || []; R.obs.push({ label: label, clicked: so.clicked, clickOnEl: so.clickOnEl });
+    } else { await B.tap(sel); }
+    await B.sleep(wait || 250); await count("taps", label, w0);
+  }
   // 選ぶ（select の値を変える）
   async function pick(label, sel, value, wait) { var w0 = await where(); if (!(await vis(sel))) { throw new Error("選べない: " + label + " " + sel); } var ok = await B.ev("(function(){var e=document.querySelector(" + J(sel) + "); var has=[].slice.call(e.options||[]).some(function(o){return o.value===" + J(String(value)) + ";}); if(!has) return false; e.value=" + J(String(value)) + "; e.dispatchEvent(new Event('change',{bubbles:true})); e.dispatchEvent(new Event('input',{bubbles:true})); return true;})()"); if (!ok) { throw new Error("その値が無い: " + label + " " + value); } await B.sleep(wait || 250); await count("sel", label, w0); }
   // 入れる（数字の入力）

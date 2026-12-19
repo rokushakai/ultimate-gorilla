@@ -33,7 +33,9 @@ var ROOT = process.env.UG_ROOT || L.REPO;
     await B.ev("document.querySelector('.dpl-pad').scrollIntoView({block:'center'})"); await B.sleep(100);
     await B.tap('[data-pl="rec"]'); var r = await L.waitRec(B, "count");
     await B.ev("__qa.clear()");
-    await L.until(B, r.t0 + 0.2, 0.02); await L.strum(B, "down", 8);
+    // こすり終わりに指を止めてから離す（L.FLING_HOLD_MS）: 速いまま離すと Chrome が fling を作り、次の ⏹ のタップが抑止されて click にならない（Linux Chromium 156・Codex の診断 2026-12）
+    var gts = await L.gtBegin(B);
+    await L.until(B, r.t0 + 0.2, 0.02); var sm = await L.strum(B, "down", 8, { holdMs: L.FLING_HOLD_MS, obs: true });
     await B.sleep(300);
     // ⏹ 止めて置く: 観測つきのタップ（位置・見えているか・イベントの届いた順）。click が届いて、録音が終わり、新しいクリップができたことを確かめる
     //   内部の API で止めない・DOM の click() で代わりに押さない・やりなおさない（届かなければ診断を残して失敗）
@@ -42,7 +44,8 @@ var ROOT = process.env.UG_ROOT || L.REPO;
     var end = await L.waitRec(B, null, 2500, { soft: true });
     var made = JSON.parse(await B.ev("(function(){var u=UGDawPlay.ui(), f=u.last?UGDawModel.findClip(UGDaw.project(),u.last.cid):null; return JSON.stringify({last: u.last?u.last.cid:'', exists: !!f, n: f?f.clip.notes.length:0, rec: UGDawPlay.rec() ? UGDawPlay.rec().state : null, ac: __qa.now()});})()"));
     var stopOk = so.clicked && so.clickOnEl && !(end && end.timeout) && made.rec === null && made.exists && made.n > 0 && before.clips.indexOf(made.last) < 0 && made.ac < r.tEnd - 0.5;
-    var sdet = { clicked: so.clicked, clickOnEl: so.clickOnEl, order: so.order, seq: (so.ev || []).filter(function (e) { return e.ph === "cap"; }).map(function (e) { return e.type + "@" + e.t + (e.conn ? "" : "(detached)"); }).join(" "), removedAt: so.removedAt, muts: so.muts, pre: so.pre && { hitIsEl: so.pre.hitIsEl, hit: so.pre.hit, rect: so.pre.rect, display: so.pre.display, visibility: so.pre.visibility, disabled: so.pre.disabled }, node: so.node, before: before, after: made, tEnd: r.tEnd, ended: !(end && end.timeout) };
+    var gst = await L.gtEnd(B, gts, "s13-stop");
+    var sdet = { strum: sm, gestures: gst, clicked: so.clicked, clickOnEl: so.clickOnEl, order: so.order, seq: (so.ev || []).filter(function (e) { return e.ph === "cap"; }).map(function (e) { return e.type + "@" + e.t + (e.conn ? "" : "(detached)"); }).join(" "), removedAt: so.removedAt, muts: so.muts, pre: so.pre && { hitIsEl: so.pre.hitIsEl, hit: so.pre.hit, rect: so.pre.rect, display: so.pre.display, visibility: so.pre.visibility, disabled: so.pre.disabled }, node: so.node, before: before, after: made, tEnd: r.tEnd, ended: !(end && end.timeout) };
     console.log("   stop tap:", JSON.stringify(sdet));
     if (!stopOk) { console.log("   stop diag: " + (so.diag || B.diag("s13-stop-fail", { tap: so, after: made, before: before, end: end }))); }
     var g = JSON.parse(await B.ev("(function(){var u=UGDawPlay.ui(), f=u.last?UGDawModel.findClip(UGDaw.project(),u.last.cid):null; return JSON.stringify({p: f?f.clip.notes.map(function(n){return n[2];}):[], perf: f?{capo:f.clip.ext.perf.capo, cmode:f.clip.ext.perf.cmode}:null, snd: __qa.snd.filter(function(s){return s.k==='n';}).map(function(s){return s.m;}).slice(0,5)});})()"));

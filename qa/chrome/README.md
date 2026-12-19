@@ -18,6 +18,7 @@
 | `lib/lib.js`・`lib/boot.js`・`lib/page.js`・`lib/prodlib.js` | 台本の共通の部品（DAW を本物の入口から開く・ページに入れる QA の道具 `window.__qa`・操作の記録） |
 | `scripts/*.js` | 台本 35 種 |
 | `probe/audioclock.js` | 新しい環境で、AudioContext の時計が進むかを確かめる最小の台本（62 本には入らない） |
+| `probe/fling.js` | 診断: こすったすぐあとのタップで click が届くか ＋ Chrome の中のジェスチャー（GestureFlingStart など）をトレースで見る（62 本には入らない） |
 
 ## 環境変数
 
@@ -29,6 +30,7 @@
 | `UG_QA_WORK` | OS の一時フォルダー/`ug-qa-chrome` | 一時の作業場所。**リポジトリの外**であること（中だと止まる） |
 | `UG_QA_OLD` | `UG_QA_WORK/old` | 旧版の置き場所 |
 | `UG_QA_RUN` | 日時と pid | 実行の名前（結果のフォルダー名） |
+| `UG_QA_GTRACE` | なし | `1` のとき、こすり → タップ の所（s5・s13・s15・s18・s24・s25）で Chrome のジェスチャーをトレースし、`gestures <名前>:` の行と `diag/gestures-*.json` に出す（診断用。判定は変えない） |
 | `UG_VER` | `index.html` の `?v=` | `s-ui`・`s-a69-matrix` が確かめる版。公開の前は `UG_VER=3.18` のように、出したい版を渡す |
 
 ## 回し方（Mac・Linux 共通）
@@ -121,11 +123,47 @@ node qa/chrome/run.js --list              # 一覧と基準の件数
   - やりなおしはしません。DOM の `click()` で代わりに押すこともしません。
 - **使っている所**:
   - `s13-capo` と `s15-flow` の ⏹（止めて置く）: click が届いたこと、録音が範囲の終わりより前に終わったこと、新しいクリップができたことを、いまある確認の条件に足しました（件数は同じ）。
+  - `s5-takes` の ✖（390px）・`s18-a53-55` の ⏪: click が届いたことを、いまある確認の条件に足しました（件数は同じ）。ログの `cancel tap:`・`rkeep tap:` の行。
+  - `s24-production`・`s25-production-v2` の 次の楽器・🎯 すぐ補正 50%: 観測だけ（`lib/prodlib.js` の `tap(…, { obs: true })`・ログの `tap obs` の行）。判定は今までどおり、その後の確認で出る。
   - ほかの台本は、いままでの `B.tap` のままです。
 - **`s4-keys` の押す時間**:
   - 座標は予定の時刻より前に取ります。予定の時刻に押し、アプリが受けた押下（pointerdown の時刻を、アプリと同じ式で AudioContext の時刻にしたもの）から 0.5 秒（Am は 1.5 秒、ベースはそれぞれの長さ）たってから離します。
   - 時刻の内訳（Node の CDP の時間・押下と離鍵の時刻・t0・MIDI の tick）を、`piano timing`・`bass timing` の行に出します。
   - 期待（960tick・差 120tick 未満）は変えていません。
+
+## こすり終わりの指と、fling のあとのタップ（2026-12-19）
+
+- **原因**（Codex が Linux Chromium 156 で特定）: 速いまま指を離すと、Chrome が `GestureFlingStart`（はじく動き）を作る。その直後のタップでは `GestureFlingCancel` が先に出て、タップが抑止され（FilterTapSuppression）、click にならない。`s13-capo`（PC）・`s15-flow`（390px・PC）の ⏹ で起きていた。
+- **Mac（Chrome 159）でも前半は同じ**: `probe/fling.js` で、すぐ離すと 60/60 回 `GestureFlingStart` ができ、次のタップの前に `GestureFlingCancel` が出る。ただし Mac ではタップが抑止されず、click は届く（60/60）。
+- **`L.strum(B, dir, steps, o)`**:
+  - `o.holdMs`: 最後の touchMove の応答から `holdMs`（単調増加の時計 `process.hrtime`）だけ、指を最後の位置で止めてから touchEnd する。Chrome が「指が止まった」とみなす 80ms をこえる `L.FLING_HOLD_MS = 95` を使う。
+  - `o.obs`: ブラウザーが受けたタッチの時刻（`event.timeStamp`）も記録する。
+  - 返す: Node の送信と応答の時刻（`startSend`…`endAck`）、`gapNode`（最後の move の応答 → touchEnd の送信）、`br.gap`（ブラウザーでの最後の touchmove → touchend）。
+  - `o` を渡さなければ、今までとまったく同じ（すぐ離す）。
+- **Mac の実測**（`probe/fling.js`・各 5 回 × 6 とおり × mobile/PC）:
+  - すぐ離す: ブラウザーでの最後の move → touchEnd は 13〜34ms、`GestureFlingStart` 30/30 回
+  - 95ms 止める: 同じく 111〜132ms（Node 側 95.0〜96.9ms）、`GestureFlingStart` 0/30 回（代わりに `GestureScrollEnd`）
+  - 音数・音程・長さ（tick）は同じ（ウクレレ C の 4 音 67・60・64・72・長さ 3200）
+- **使っている所**（全部の `strum()` は変えていない）:
+
+  | 台本 | タップ | 止めてから離す | 理由 |
+  |---|---|---|---|
+  | `s13-capo` | ⏹ | する | Linux で click 欠落の原因を確認（Codex） |
+  | `s15-flow` | ⏹（直前の 2 回目のこすりだけ） | する | 同上 |
+  | `s5-takes` | ✖ やめる（390px） | する | Mac の台本の中のトレースで、✖ の直前に FlingStart → FlingCancel を確認（同じ前提）。PC はマウスなので fling なし |
+  | `s18-a53-55` | ⏪ 残す（3 回目のこすりだけ） | する | 同上（390px・PC とも） |
+  | `s24-production`・`s25-production-v2` | 次の楽器 🎸🎹🔊🥁・🎯 すぐ補正 50% | **しない**（観測だけ） | 390px では 🎸🎹・🎯 の前に fling が残っている（約 0.9 秒後の FlingCancel）。PC はマウスで fling なし。Linux の失敗と同じ原因かは未確定なので、録音のこすり（数十回）は変えない |
+- **してはいけないこと**（いまもしていない）: DOM の `click()` で代わりに押す・内部の API で止める・押しなおす・タッチの試験をマウスにする・期待や許容を広げる。
+
+## 続きが成り立たないとき（`L.block`）・未判定
+
+- 前の工程（⏹・✖・⏪ など）が失敗すると、続きの確認は「ないクリップやボタン」を触って落ちることがあった（"scenario crashed"）。
+- いまは、その工程の確認を失敗にしたうえで `throw L.block(理由, 詳しく)` で続きを止める。
+  - ログに `BLOCKED <理由>` を出し、`diag/blocked-*.json` に残す。
+  - 続きの確認は数えない。`run.js` は **未判定 ＝ 基準の件数 − 合格 − 失敗** を本ごとに出し、止めた理由を `[blocked: …]` で出す（`summary.json` の `unjudged`・`blocked`）。
+  - 続きと関係なく確かめられる「コンソールのエラー」は、止めたあとも確かめる。
+  - 終了コードは 1。合格の決め方（件数・失敗 0・終了コード 0）は変えていない。
+- 使っている所: `s5-takes`（✖ やめる）・`s15-flow`（⏹・✂️ の画面）・`s18-a53-55`（⏪ 残す）。
 
 ## Codex Cloud（Linux）で回す
 

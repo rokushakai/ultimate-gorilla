@@ -1,6 +1,6 @@
 // S18: §347 A53〜A55 の最小の起動確認（390px／PC）: ⏪ あとから録る（タッチで弾く）・🌊 ノリ・➡️ 次にすること（44px・はみ出し）・📤 MIDI・コンソールのエラー
 "use strict";
-var L = require("../lib/lib"), ok = L.ok;
+var L = require("../lib/lib"), ok = L.ok, HOLD_KEEP = L.FLING_HOLD_MS; // ⏪ の前のこすり終わりに指を止める ms（実際の台本で GestureFlingStart → ⏪ の前に FlingCancel を確かめた・2026-12-19）
 (async function () {
   var B;
   try {
@@ -15,12 +15,18 @@ var L = require("../lib/lib"), ok = L.ok;
     var playing = await B.ev("UGDaw.playp.host.playing() && !UGDawPlay.rec()");
     ok(playing, "▶ 伴奏を鳴らす: playing, not recording");
     await B.ev("document.querySelector('.dpl-pad').scrollIntoView({block:'center'})");
-    await L.strum(B, "down", 8); await B.sleep(500); await L.strum(B, "up", 8); await B.sleep(500); await L.strum(B, "down", 8); await B.sleep(300);
+    await L.strum(B, "down", 8); await B.sleep(500); await L.strum(B, "up", 8); await B.sleep(500);
+    var gtk = await L.gtBegin(B), smk = await L.strum(B, "down", 8, { holdMs: HOLD_KEEP, obs: true }); await B.sleep(300);
     var cnt = await B.ev("(document.querySelector('.dpl-retn')||{}).textContent||''");
     ok(/\d+ 音/.test(cnt), "live count shown on ⏪", cnt);
-    await B.ev("document.querySelector('[data-pl=\"rkeep\"]').scrollIntoView({block:'center'})"); var l0 = await B.ev("UGDawPlay.ui().last ? UGDawPlay.ui().last.cid : ''"); await B.tap('[data-pl="rkeep"]'); await L.waitFor(B, "(function(){var l=UGDawPlay.ui().last; return !!(l && l.cid !== " + JSON.stringify(l0) + " && UGDawModel.findClip(UGDaw.project(), l.cid));})()", { ms: 3000, soft: true, label: "kept clip" });
+    await B.ev("document.querySelector('[data-pl=\"rkeep\"]').scrollIntoView({block:'center'})"); var l0 = await B.ev("UGDawPlay.ui().last ? UGDawPlay.ui().last.cid : ''"); var ko = await B.tapObs('[data-pl="rkeep"]', { label: "s18-rkeep" }); var kw = await L.waitFor(B, "(function(){var l=UGDawPlay.ui().last; return !!(l && l.cid !== " + JSON.stringify(l0) + " && UGDawModel.findClip(UGDaw.project(), l.cid));})()", { ms: 3000, soft: true, label: "kept clip" });
     var kept = JSON.parse(await B.ev("(function(){var l=UGDawPlay.ui().last, f=l?UGDawModel.findClip(UGDaw.project(), l.cid):null; return JSON.stringify(f?{n:f.clip.notes.length, ret:f.clip.ext.perf&&f.clip.ext.perf.ret}:null);})()"));
-    ok(kept && kept.n >= 8 && kept.ret === 1, "⏪ kept a new clip from the touch strums", kept);
+    await L.gtEnd(B, gtk, "s18-rkeep");
+    console.log("   rkeep tap:", JSON.stringify({ clicked: ko.clicked, clickOnEl: ko.clickOnEl, order: ko.order, removedAt: ko.removedAt, strum: smk, waited: kw.timeout ? "timeout" : kw.ms }));
+    var kOk = !!(kept && kept.n >= 8 && kept.ret === 1) && ko.clicked && ko.clickOnEl;
+    ok(kOk, "⏪ kept a new clip from the touch strums (⏪ tap fired click)", { kept: kept, clicked: ko.clicked, waited: kw.timeout ? "timeout" : kw.ms });
+    // ここから先（➡️・🎯・📤・🌊）は残したクリップを使う。なければ続けない（ないクリップを触って落ちない・続きは未判定）
+    if (!kOk) { throw L.block("s18: ⏪ did not keep a new clip" + (ko.clicked ? "" : " (click did not fire)"), { ko: ko, kept: kept, waited: kw }); }
     await B.tap('[data-pl="rplay"]'); await B.sleep(200);
     var nx = JSON.parse(await B.ev("(function(){var bs=[].slice.call(document.querySelectorAll('.dpl-next .modal-btn')); return JSON.stringify({n: bs.length, minH: Math.min.apply(null, bs.map(function(b){return Math.round(b.getBoundingClientRect().height);})), minW: Math.min.apply(null, bs.map(function(b){return Math.round(b.getBoundingClientRect().width);})), ovf: document.documentElement.scrollWidth > document.documentElement.clientWidth});})()"));
     ok(nx.n >= 8 && nx.minH >= 44 && nx.minW >= 44 && !nx.ovf, "➡️ next block: buttons ≥ 44px, no page overflow", nx);
@@ -35,7 +41,10 @@ var L = require("../lib/lib"), ok = L.ok;
     var gm = await B.ev("UGDawPlay.ui().msg"); ok(/ノリを入れました|動かす音・強さを変える音がありません/.test(gm), "🌊 apply by tap", gm);
     var ovf = await B.ev("document.documentElement.scrollWidth > document.documentElement.clientWidth"); ok(!ovf, "no page overflow (🌊 open)");
     var errs = B.errs().filter(function (e) { return !/favicon/.test(e.t); }); ok(errs.length === 0, "no console errors", errs);
-  } catch (e) { ok(false, "scenario crashed", e.message); }
+  } catch (e) {
+    L.crashed(e);
+    if (e.blocked) { try { var errs2 = B.errs().filter(function (x) { return !/favicon/.test(x.t); }); ok(errs2.length === 0, "no console errors", errs2); } catch (e2) {} }
+  }
   console.log(JSON.stringify(L.summary()));
   if (B) { await L.stop(B); }
   process.exit(L.exitCode());

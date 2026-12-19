@@ -121,11 +121,12 @@ async function launch(o) {
   var list, i;
   for (i = 0; i < 80; i++) { if (gone) { throw new Error("Chrome exited at start: " + CHROME + " " + extraArgs().join(" ") + " — log " + clog); } try { list = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json(); if (list.some(function (t) { return t.type === "page"; })) { break; } } catch (e) {} await sleep(250); }
   if (!list || !list.some(function (t) { return t.type === "page"; })) { closing = Promise.resolve(); keepLog = true; try { ch.kill("SIGKILL"); } catch (e) {} throw new Error("Chrome did not open a page on port " + port + " in 20 s — log " + clog); }
-  var page = list.filter(function (t) { return t.type === "page"; })[0], ws = new WebSocket(page.webSocketDebuggerUrl), id = 0, wait = {};
+  var page = list.filter(function (t) { return t.type === "page"; })[0], ws = new WebSocket(page.webSocketDebuggerUrl), id = 0, wait = {}, lis = {};
   await new Promise(function (r) { ws.onopen = r; });
   ws.onmessage = function (m) {
     var d = JSON.parse(m.data);
     if (d.id && wait[d.id]) { wait[d.id](d); delete wait[d.id]; return; }
+    if (d.method && lis[d.method]) { lis[d.method].slice().forEach(function (f) { try { f(d.params); } catch (e) {} }); }
     if (d.method === "Runtime.exceptionThrown") { var ed = d.params.exceptionDetails; log.push({ k: "EXC", t: (ed.exception ? ed.exception.description : ed.text).split("\n").slice(0, 3).join(" | ") }); }
     if (d.method === "Runtime.consoleAPICalled" && (d.params.type === "error" || d.params.type === "warning" || d.params.type === "assert")) { log.push({ k: d.params.type, t: d.params.args.map(function (a) { return a.value !== undefined ? String(a.value) : a.description; }).join(" ").slice(0, 300) }); }
     if (d.method === "Log.entryAdded" && (d.params.entry.level === "error" || d.params.entry.level === "warning")) { log.push({ k: "LOG-" + d.params.entry.level, t: d.params.entry.text.slice(0, 300) + " " + (d.params.entry.url || "") }); }
@@ -196,6 +197,35 @@ async function launch(o) {
       return rep;
     },
     diag: diag,
+    // CDP のイベントを受ける（Tracing など）
+    on: function (method, f) { (lis[method] = lis[method] || []).push(f); return function () { lis[method] = (lis[method] || []).filter(function (g) { return g !== f; }); }; },
+    // ジェスチャーのトレース（診断用）: Chrome の中で作られた GestureFlingStart・GestureFlingCancel・タップの抑止などを記録する
+    //   gtStart() → 操作 → gtStop() が { names: {名前: 数}, ev: [{n, ts(ms), d}] } を返す。テストの判定は変えない（観測だけ）
+    gtStart: async function () {
+      var buf = []; B._gt = { buf: buf, off: B.on("Tracing.dataCollected", function (p) { Array.prototype.push.apply(buf, p.value || []); }) };
+      var r = await send("Tracing.start", { transferMode: "ReportEvents", traceConfig: { recordMode: "recordAsMuchAsPossible", includedCategories: ["input", "latencyInfo", "benchmark", "disabled-by-default-input"] } });
+      if (r.error) { B._gt.off(); B._gt = null; return { err: r.error.message }; }
+      return { ok: true };
+    },
+    gtStop: async function () {
+      var g = B._gt; if (!g) { return null; }
+      var done = new Promise(function (res) { var off = B.on("Tracing.tracingComplete", function () { off(); res(); }); });
+      await send("Tracing.end"); await Promise.race([done, sleep(5000)]); g.off(); B._gt = null;
+      var re = /Fling|GestureTap|TapSuppress|TapDown|TapCancel|ShowPress|GestureScroll|TouchEvent|Gesture/i, names = {}, ev = [];
+      g.buf.forEach(function (e) {
+        var s = e.name + " " + JSON.stringify(e.args || {}); if (!re.test(s)) { return; }
+        var k = e.name + (e.args && e.args.data && e.args.data.type ? ":" + e.args.data.type : "") + (e.args && e.args.type ? ":" + e.args.type : "");
+        names[k] = (names[k] || 0) + 1; ev.push({ n: k, ts: Math.round(e.ts / 100) / 10, ph: e.ph, d: e.dur ? Math.round(e.dur / 100) / 10 : undefined, a: JSON.stringify(e.args || {}).slice(0, 200) });
+      });
+      // gs: ブラウザーが振り分けたジェスチャーの数（GestureFlingStart など）・sup: タップの抑止の記録・tl: 時刻（最初のジェスチャーから ms）
+      var gs = {}, sup = {}, tl = [], t0 = null;
+      ev.forEach(function (e) {
+        var m = /DispatchTouchscreenGestureEvent:(\w+)/.exec(e.n); if (/Suppress/i.test(e.n)) { sup[e.n] = (sup[e.n] || 0) + 1; }
+        if (!m) { return; } gs[m[1]] = (gs[m[1]] || 0) + 1; if (t0 === null) { t0 = e.ts; }
+        if (!/ScrollUpdate/.test(m[1])) { tl.push(m[1].replace("Gesture", "") + "@" + Math.round(e.ts - t0)); }
+      });
+      return { gs: gs, sup: sup, tl: tl.join(" "), names: names, ev: ev, total: g.buf.length };
+    },
     mouse: function (type, x, y, btn) { return send("Input.dispatchMouseEvent", { type: type, x: x, y: y, button: btn || "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, pointerType: "mouse" }); },
     click: async function (sel) { var p = await B.pos(sel); if (!p) { throw new Error("no element " + sel); } await B.mouse("mouseMoved", p.x, p.y); await B.mouse("mousePressed", p.x, p.y); await sleep(20); await B.mouse("mouseReleased", p.x, p.y); await sleep(60); return p; },
     shot: async function (file) { var r = await send("Page.captureScreenshot", { format: "png" }); fs.writeFileSync(file, Buffer.from(r.result.data, "base64")); return file; },

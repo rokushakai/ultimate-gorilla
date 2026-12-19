@@ -21,7 +21,9 @@ var L = require("../lib/lib"), ok = L.ok;
     await B.ev("document.querySelector('.dpl-pad').scrollIntoView({block:'center'})"); await B.sleep(100);
     await B.tap('[data-pl="rec"]'); var r = await L.waitRec(B, "count");
     await L.until(B, r.t0 + 0.1, 0.02); await L.strum(B, "down", 8);
-    await L.until(B, r.t0 + 2.5, 0.02); await L.strum(B, "down", 8);
+    // ⏹ の直前のこすりだけ、指を止めてから離す（L.FLING_HOLD_MS・fling のあとのタップの抑止を避ける。Linux Chromium 156・Codex の診断 2026-12）
+    var gts = await L.gtBegin(B);
+    await L.until(B, r.t0 + 2.5, 0.02); var sm = await L.strum(B, "down", 8, { holdMs: L.FLING_HOLD_MS, obs: true });
     // ⏹: 観測つきのタップ → 録音が終わる・クリップができる・次のボタンが出る まで待つ（click が届かなければ診断を残して失敗）
     var c0 = await B.ev("JSON.stringify([].concat.apply([], UGDaw.project().tracks.map(function(t){return t.clips.map(function(c){return c.id;});})))");
     var so = await B.tapObs('[data-pl="stop"]', { label: "s15-stop" }), end = await L.waitRec(B, null, 2500, { soft: true });
@@ -29,14 +31,18 @@ var L = require("../lib/lib"), ok = L.ok;
     var nx = await B.ev("!!document.querySelector('[data-pl=\"toPunch\"]') && !!document.querySelector('[data-pl=\"toQz\"]')");
     var mk = JSON.parse(await B.ev("(function(){var u=UGDawPlay.ui(), f=u.last?UGDawModel.findClip(UGDaw.project(),u.last.cid):null; return JSON.stringify({last:u.last?u.last.cid:'', n:f?f.clip.notes.length:0, rec:UGDawPlay.rec()?UGDawPlay.rec().state:null, ac:__qa.now()});})()"));
     var stopOk = so.clicked && so.clickOnEl && !(end && end.timeout) && mk.rec === null && mk.n > 0 && JSON.parse(c0).indexOf(mk.last) < 0 && mk.ac < r.tEnd - 0.5;
-    var sdet = { clicked: so.clicked, clickOnEl: so.clickOnEl, seq: (so.ev || []).filter(function (e) { return e.ph === "cap"; }).map(function (e) { return e.type + "@" + e.t + (e.conn ? "" : "(detached)"); }).join(" "), removedAt: so.removedAt, hitIsEl: so.pre && so.pre.hitIsEl, after: mk, tEnd: r.tEnd };
+    var gst = await L.gtEnd(B, gts, "s15-stop");
+    var sdet = { strum: sm, gestures: gst, clicked: so.clicked, clickOnEl: so.clickOnEl, seq: (so.ev || []).filter(function (e) { return e.ph === "cap"; }).map(function (e) { return e.type + "@" + e.t + (e.conn ? "" : "(detached)"); }).join(" "), removedAt: so.removedAt, hitIsEl: so.pre && so.pre.hitIsEl, after: mk, tEnd: r.tEnd };
     console.log("   stop tap:", JSON.stringify(sdet));
     if (!stopOk && !so.diag) { console.log("   stop diag: " + B.diag("s15-stop-fail", { tap: so, after: mk, end: end })); }
     ok(nx && stopOk, "after recording: ⏹ tap fired click, recording ended, a new clip; ✂️ 一部を録り直す / 🎯 拍に合わせる buttons", sdet);
+    // ここから先は、いま録ったクリップ（✂️・🎯）を使う。できていなければ続けない（ないクリップを触って落ちない・続きは未判定）
+    if (!(nx && stopOk)) { throw L.block("s15: ⏹ did not end the recording with a new clip and the next buttons" + (so.clicked ? "" : " (click did not fire)"), sdet); }
     var cid = await B.ev("UGDawPlay.ui().last.cid"), orig = await B.ev("JSON.stringify(UGDawModel.findClip(UGDaw.project(), UGDawPlay.ui().last.cid).clip.notes)");
     await B.tap('[data-pl="toPunch"]'); await L.waitFor(B, "UGDawPlay.ui().mode === 'punch' && !!document.querySelector('.dpl-pbar')", { ms: 2000, soft: true, label: "punch mode" });
     var pu = JSON.parse(await B.ev("JSON.stringify({mode: UGDawPlay.ui().mode, sel: !!document.querySelector('.dpl-pbar'), ovf: document.documentElement.scrollWidth > document.documentElement.clientWidth})"));
     ok(pu.mode === "punch" && pu.sel && !pu.ovf, "punch mode + bar selects, no overflow", pu);
+    if (!(pu.mode === "punch" && pu.sel)) { throw L.block("s15: ✂️ punch mode did not open (no bar select)", pu); }
     await B.ev("(function(){var s=document.querySelector('.dpl-pbar'); s.value='2'; s.onchange();})()"); await B.sleep(200);
     await B.ev("document.querySelector('.dpl-pad').scrollIntoView({block:'center'})"); await B.sleep(100);
     await B.tap('[data-pl="rec"]'); r = await L.waitRec(B, "count");
@@ -60,7 +66,11 @@ var L = require("../lib/lib"), ok = L.ok;
     ok(!ovf2, "play panel: no overflow with 🎯 open");
     var errs = B.errs().filter(function (e) { return !/favicon/.test(e.t); });
     ok(errs.length === 0, "no console errors", errs);
-  } catch (e) { ok(false, "scenario crashed", e.message); }
+  } catch (e) {
+    L.crashed(e);
+    // 止めた（block）ときも、続きと関係なく確かめられる「コンソールのエラー」は確かめる
+    if (e.blocked) { try { var errs2 = B.errs().filter(function (x) { return !/favicon/.test(x.t); }); ok(errs2.length === 0, "no console errors", errs2); } catch (e2) {} }
+  }
   console.log(JSON.stringify(L.summary()));
   if (B) { await L.stop(B); }
   process.exit(L.exitCode());

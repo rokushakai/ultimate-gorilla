@@ -2,6 +2,7 @@
 "use strict";
 var L = require("../lib/lib"), ok = L.ok, fs = require("fs");
 var MOB = (process.argv[2] || "mobile") === "mobile";
+var HOLD_CANCEL = L.FLING_HOLD_MS; // ✖ の前のこすり終わりに指を止める ms（実際の台本で GestureFlingStart → ✖ の前に FlingCancel を確かめた・2026-12-19）
 (async function () {
   var B = await L.start({ mobile: MOB, http: 8770, cdp: 9477 });
   function J(o) { return JSON.stringify(o); }
@@ -70,9 +71,15 @@ var MOB = (process.argv[2] || "mobile") === "mobile";
     ok(c3.notes.length > JSON.parse(edited).length && c3.notes.some(function (n) { return n[2] === 76 && n[0] === 3840 * 2 + 480; }) && c3.ext.mtakes.cur === "A", "➕ overdub on take A: notes added, the hand-added note (76) is still there", { n: c3.notes.length, keptAll: kept });
     // ✖ やめる・録音中に「🕹️ メニューへ」（DAW を離れる）→ 曲は変わらない
     var tj1 = await tracksJ();
-    await tap('[data-pl="rec"]'); r = await L.waitRec(B, "count"); await L.until(B, r.t0 + 0.6, 0.02); await (MOB ? L.strum(B, "down") : L.mstrum(B, "down"));
-    await tap('[data-pl="cancel"]'); await L.waitFor(B, "!UGDawPlay.rec() && !UGDaw.isPlaying()", { ms: 2000, soft: true, label: "cancelled, playback stopped" });
-    ok((await tracksJ()) === tj1 && !(await B.ev("UGDaw.isPlaying()")), "✖ やめる while recording: the song is unchanged, playback stopped", (await S()).msg);
+    await tap('[data-pl="rec"]'); r = await L.waitRec(B, "count"); var gtc = await L.gtBegin(B); await L.until(B, r.t0 + 0.6, 0.02); var smc = await (MOB ? L.strum(B, "down", 6, { holdMs: HOLD_CANCEL, obs: true }) : L.mstrum(B, "down"));
+    // ✖: 390px は観測つきのタップ（click が届いたか・イベントの順）。PC はマウスのクリック（今までどおり）
+    var co = MOB ? await B.tapObs('[data-pl="cancel"]', { label: "s5-cancel" }) : (await B.click('[data-pl="cancel"]'), null);
+    var cw = await L.waitFor(B, "!UGDawPlay.rec() && !UGDaw.isPlaying()", { ms: 2000, soft: true, label: "cancelled, playback stopped" });
+    if (MOB) { await L.gtEnd(B, gtc, "s5-cancel"); console.log("   cancel tap:", J({ clicked: co.clicked, clickOnEl: co.clickOnEl, order: co.order, removedAt: co.removedAt, strum: smc, waited: cw.timeout ? "timeout" : cw.ms })); }
+    var cOk = (await tracksJ()) === tj1 && !(await B.ev("UGDaw.isPlaying()")) && !cw.timeout && (!co || (co.clicked && co.clickOnEl));
+    ok(cOk, "✖ やめる while recording: the song is unchanged, playback stopped" + (MOB ? " (✖ tap fired click)" : ""), { msg: (await S()).msg, clicked: co ? co.clicked : "mouse", waited: cw.timeout ? "timeout" : cw.ms });
+    // ここから先は「録音していない・曲が変わっていない」が前提。✖ が効かなければ続けない（録音中の画面で 🔴 を探して落ちない・続きは未判定）
+    if (!cOk) { throw L.block("s5: ✖ did not cancel the recording" + (co && !co.clicked ? " (click did not fire)" : ""), { co: co, waited: cw }); }
     await tap('[data-pl="rec"]'); r = await L.waitRec(B, "count"); await L.until(B, r.t0 + 0.6, 0.02); await (MOB ? L.strum(B, "down") : L.mstrum(B, "down"));
     var exits = JSON.parse(await B.ev("JSON.stringify({back: !!document.querySelector('[data-pl=\"back\"][disabled]'), inst: document.querySelectorAll('[data-pl^=\"inst:\"][disabled]').length, outside: Array.prototype.filter.call(document.querySelectorAll('#modal-arcade button'), function(e){var r=e.getBoundingClientRect(); return r.width>0 && !e.disabled && !e.closest('.dpl') && document.elementFromPoint(r.left+r.width/2, r.top+r.height/2)===e;}).map(function(e){return e.textContent.trim().slice(0,12);})})"));
     ok(exits.back && exits.inst === 5 && exits.outside.length === 0, "while recording there is no way out except ■ / ✖ (◀ DAW へ and the instruments are disabled, no other button is reachable)", exits);
@@ -119,7 +126,10 @@ var MOB = (process.argv[2] || "mobile") === "mobile";
     ok(h1 - h0 < 5 && h2 - h0 < 8 && undoN <= 20 && !shadow, "memory: auditions and switches do not pile up (heap after GC grows < 8 MB, undo ≤ 20, no shadow song left)", { h0: h0, h1: h1, h2: h2, undoN: undoN, undoKB: Math.round(undoBytes / 1024) });
     var errs = B.errs().filter(function (e) { return !/favicon/.test(e.t); });
     ok(errs.length === 0, "no console errors", errs);
-  } catch (e) { ok(false, "scenario crashed", e.message); }
+  } catch (e) {
+    L.crashed(e);
+    if (e.blocked) { try { var errs2 = B.errs().filter(function (x) { return !/favicon/.test(x.t); }); ok(errs2.length === 0, "no console errors", errs2); } catch (e2) {} }
+  }
   console.log(J(L.summary()));
   await L.stop(B); process.exit(L.exitCode());
 })();

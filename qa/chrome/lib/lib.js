@@ -25,7 +25,7 @@ async function stop(B) {
   return r;
 }
 // 台本の終了コード: 失敗が 1 つでもある・1 件も確かめていない → 1（run.js も件数と終了コードの両方で判定する）
-function exitCode() { var f = RES.filter(function (r) { return !r.pass; }).length; return f || !RES.length ? 1 : 0; }
+function exitCode() { var f = RES.filter(function (r) { return !r.pass; }).length; return f || !RES.length || BLOCKED ? 1 : 0; }
 // 失敗したときの状態（録音・再生・画面）。待つ処理の時間切れのログに使う
 async function snap(B) {
   try {
@@ -82,13 +82,35 @@ async function waitFor(B, expr, o) {
     await C.sleep(o.every || 25);
   }
 }
+// ページの中でタッチの時刻を記録する（passive・capture なので、アプリの動きは変えない）
+var STRUM_OBS = "(function(){if(window.__qaStrum){return;} var o={ev:[]}; ['touchstart','touchmove','touchend','touchcancel','pointerdown','pointerup','pointercancel'].forEach(function(t){window.addEventListener(t,function(e){o.ev.push({t:t,ts:Math.round(e.timeStamp*10)/10,x:Math.round((e.changedTouches&&e.changedTouches[0]?e.changedTouches[0].clientX:e.clientX)||0)});},{capture:true,passive:true});}); window.__qaStrum=o;})()";
 // 弦をこする（ダウン ＝ 左 → 右）
-async function strum(B, dir, steps) {
+//   o.holdMs: 最後の touchMove のあと、指を最後の位置で止めたまま holdMs（単調増加の時計で測る）待ってから touchEnd する
+//     ねらい: 速いまま離すと Chrome が GestureFlingStart を作り、次のタップが GestureFlingCancel → タップの抑止で click にならない（2026-12 Codex が Linux Chromium 156 で特定）
+//     止まった指なら速さ 0 で離れるので fling にならない。原因が確かめられた所だけで使う（既定は今までどおり すぐ離す）
+//   o.obs: ブラウザーが受けたタッチの時刻も記録する
+//   返す（o を渡したとき）: { startSend…endAck（Node の送信と応答 ms）, lastMoveAck, gapNode（最後の move の応答 → touchEnd の送信）, br:{ gap（ブラウザーの最後の touchmove → touchend）, moves } }
+async function strum(B, dir, steps, o) {
   var p = await B.pos(".dpl-pad"), x0 = p.x - p.w * 0.47, x1 = p.x + p.w * 0.47, y = p.y, n = steps || 6, i;
   if (dir === "up") { var tt = x0; x0 = x1; x1 = tt; }
-  await B.touch("touchStart", [{ x: x0, y: y }]);
-  for (i = 1; i <= n; i++) { await B.touch("touchMove", [{ x: x0 + (x1 - x0) * i / n, y: y }]); }
-  await B.touch("touchEnd", []);
+  if (!o) {
+    await B.touch("touchStart", [{ x: x0, y: y }]);
+    for (i = 1; i <= n; i++) { await B.touch("touchMove", [{ x: x0 + (x1 - x0) * i / n, y: y }]); }
+    await B.touch("touchEnd", []);
+    return null;
+  }
+  if (o.obs) { await B.ev(STRUM_OBS + "; window.__qaStrum.ev = []"); }
+  var h0 = process.hrtime.bigint(), ms = function () { return Math.round(Number(process.hrtime.bigint() - h0) / 1e4) / 100; }, tm = { holdMs: o.holdMs || 0, steps: n, dir: dir || "down" };
+  tm.startSend = ms(); await B.touch("touchStart", [{ x: x0, y: y }]); tm.startAck = ms();
+  for (i = 1; i <= n; i++) { tm.lastMoveSend = ms(); await B.touch("touchMove", [{ x: x0 + (x1 - x0) * i / n, y: y }]); tm.lastMoveAck = ms(); }
+  if (o.holdMs) { for (;;) { var left = o.holdMs - (ms() - tm.lastMoveAck); if (left <= 0) { break; } await C.sleep(Math.max(1, Math.min(left, 10))); } }
+  tm.endSend = ms(); await B.touch("touchEnd", []); tm.endAck = ms();
+  tm.gapNode = Math.round((tm.endSend - tm.lastMoveAck) * 100) / 100;
+  if (o.obs) {
+    var ev = JSON.parse(await B.ev("JSON.stringify(window.__qaStrum.ev)")), mv = ev.filter(function (e) { return e.t === "touchmove"; }), en = ev.filter(function (e) { return e.t === "touchend" || e.t === "touchcancel"; })[0];
+    tm.br = { moves: mv.length, end: en ? en.t : null, gap: mv.length && en ? Math.round((en.ts - mv[mv.length - 1].ts) * 10) / 10 : null, span: mv.length ? Math.round((mv[mv.length - 1].ts - mv[0].ts) * 10) / 10 : null };
+  }
+  return tm;
 }
 async function mstrum(B, dir, steps) {
   var p = await B.pos(".dpl-pad"), x0 = p.x - p.w * 0.47, x1 = p.x + p.w * 0.47, y = p.y, n = steps || 6, i;
@@ -97,5 +119,27 @@ async function mstrum(B, dir, steps) {
   for (i = 1; i <= n; i++) { await B.mouse("mouseMoved", x0 + (x1 - x0) * i / n, y); }
   await B.mouse("mouseReleased", x1, y);
 }
-function summary() { var f = RES.filter(function (r) { return !r.pass; }); return { pass: RES.length - f.length, fail: f.length, fails: f }; }
-module.exports = { C: C, ok: ok, start: start, stop: stop, until: until, waitRec: waitRec, waitFor: waitFor, snap: snap, exitCode: exitCode, strum: strum, mstrum: mstrum, summary: summary, RES: RES, REPO: REPO };
+// こすり終わりに指を止める時間（ms）。Chrome が「指が止まった」とみなす 80ms をこえるように 95ms（2026-12 Codex の診断・最終 move → touchEnd の実測は lib の strum() が記録）
+var FLING_HOLD_MS = 95;
+// ジェスチャーのトレース（診断用・UG_QA_GTRACE=1 のときだけ）: 操作の前に gtBegin、確かめたいタップのあとに gtEnd（GestureFlingStart・Cancel・タップの抑止を 1 行に出す）
+async function gtBegin(B) { if (!process.env.UG_QA_GTRACE) { return null; } try { return await B.gtStart(); } catch (e) { return { err: e.message }; } }
+async function gtEnd(B, h, label) {
+  if (!h || !h.ok) { return null; }
+  var tr = await B.gtStop(); if (!tr) { return null; }
+  var s = { flingStart: tr.gs.GestureFlingStart || 0, flingCancel: tr.gs.GestureFlingCancel || 0, tapDown: tr.gs.GestureTapDown || 0, tap: tr.gs.GestureTap || 0, sup: tr.sup, tl: tr.tl };
+  console.log("   gestures " + label + ": " + JSON.stringify(s)); C.diag("gestures-" + label, tr); return s;
+}
+// 前の工程が失敗して、続きの確認が成り立たないとき: 続きを止める（存在しないクリップやボタンを触って落ちない）
+//   使い方: if (!stopOk) { throw L.block("⏹ did not stop the recording", sdet); } → catch で L.crashed(e)
+//   止めた理由をログと診断に残す。続きの確認は数えない（run.js で「未判定」＝ 期待の件数 − 合格 − 失敗 になる）。終了コードは 1 のまま
+var BLOCKED = null;
+function block(reason, detail) {
+  BLOCKED = { reason: reason, at: RES.length };
+  console.log("  BLOCKED " + reason + " — the checks after this depend on it and are not run (未判定)");
+  try { C.diag("blocked", { reason: reason, detail: detail, results: RES }); } catch (e) {}
+  var e = new Error("BLOCKED " + reason); e.blocked = true; return e;
+}
+// catch で使う: 止めた（block）なら何もしない。思いがけない例外なら今までどおり "scenario crashed" の失敗にする
+function crashed(e, name) { if (e && e.blocked) { return; } ok(false, name || "scenario crashed", e && e.message); }
+function summary() { var f = RES.filter(function (r) { return !r.pass; }), s = { pass: RES.length - f.length, fail: f.length, fails: f }; if (BLOCKED) { s.blocked = BLOCKED.reason; } return s; }
+module.exports = { C: C, ok: ok, start: start, stop: stop, until: until, waitRec: waitRec, waitFor: waitFor, snap: snap, exitCode: exitCode, strum: strum, mstrum: mstrum, summary: summary, block: block, crashed: crashed, gtBegin: gtBegin, gtEnd: gtEnd, FLING_HOLD_MS: FLING_HOLD_MS, RES: RES, REPO: REPO };

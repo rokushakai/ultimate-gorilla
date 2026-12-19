@@ -100,16 +100,18 @@ for (i = 0; i < sel.length; i++) {
   var m = text.match(/"pass":(\d+),"fail":(\d+)/g), last = m ? m[m.length - 1].match(/(\d+)/g).map(Number) : null;
   var c = cleanup(), sec = Math.round((Date.now() - t0) / 1000);
   var pass = last ? last[0] : null, fail = last ? last[1] : null, good = pass === r[4] && fail === 0 && res.status === 0;
-  rows.push({ no: no, name: r[0], mode: r[5], pass: pass, fail: fail, expect: r[4], ok: good, exit: res.status, signal: res.signal || null, sec: sec, log: path.basename(log), chromeKilled: c.killed, chromeSigkill: c.hard });
+  // 未判定 ＝ 期待の件数 − 合格 − 失敗（途中で止まった・落ちた分）。blocked ＝ 台本が続きを止めた理由（lib の L.block）
+  var und = Math.max(0, r[4] - (pass || 0) - (fail || 0)), bm = text.match(/"blocked":"((?:[^"\\]|\\.)*)"/g), blocked = bm ? JSON.parse("{" + bm[bm.length - 1] + "}").blocked : null;
+  rows.push({ no: no, name: r[0], mode: r[5], pass: pass, fail: fail, expect: r[4], unjudged: und, blocked: blocked, ok: good, exit: res.status, signal: res.signal || null, sec: sec, log: path.basename(log), chromeKilled: c.killed, chromeSigkill: c.hard });
   TSV.push([no, r[0], r[5], pass === null ? "-" : pass, fail === null ? "-" : fail, r[4], good ? "ok" : "NG", res.status, sec, path.basename(log)].join("\t"));
-  console.log(String(no).padStart(2) + " " + (good ? "ok  " : "NG  ") + r[0].padEnd(18) + " " + r[5].padEnd(6) + " " + (pass === null ? "no result" : pass + "/" + (pass + fail)) + (pass !== r[4] ? "  (expect " + r[4] + ")" : "") + "  " + sec + "s" + (c.killed ? "  [leftover Chrome: SIGTERM " + c.killed + (c.hard ? ", SIGKILL " + c.hard : "") + "]" : "") + (res.status !== 0 ? "  exit " + res.status + (res.signal ? " " + res.signal : "") : ""));
+  console.log(String(no).padStart(2) + " " + (good ? "ok  " : "NG  ") + r[0].padEnd(18) + " " + r[5].padEnd(6) + " " + (pass === null ? "no result" : pass + "/" + (pass + fail)) + (pass !== r[4] ? "  (expect " + r[4] + ")" : "") + (und ? "  未判定 " + und : "") + (blocked ? "  [blocked: " + blocked + "]" : "") + "  " + sec + "s" + (c.killed ? "  [leftover Chrome: SIGTERM " + c.killed + (c.hard ? ", SIGKILL " + c.hard : "") + "]" : "") + (res.status !== 0 ? "  exit " + res.status + (res.signal ? " " + res.signal : "") : ""));
 }
 fs.writeFileSync(path.join(E.RUNDIR, "results.tsv"), TSV.join("\n") + "\n");
-var tot = rows.reduce(function (a, x) { a.pass += x.pass || 0; a.fail += x.fail || 0; a.expect += x.expect; a.ng += x.ok ? 0 : 1; a.sec += x.sec; return a; }, { pass: 0, fail: 0, expect: 0, ng: 0, sec: 0 });
+var tot = rows.reduce(function (a, x) { a.pass += x.pass || 0; a.fail += x.fail || 0; a.expect += x.expect; a.ng += x.ok ? 0 : 1; a.sec += x.sec; a.und += x.unjudged; return a; }, { pass: 0, fail: 0, expect: 0, ng: 0, sec: 0, und: 0 });
 var left = fs.existsSync(PROFS) ? fs.readdirSync(PROFS).length : 0;
 if (CLEAN) { fs.rmSync(path.join(E.RUNDIR, "out"), { recursive: true, force: true }); }
-var sum = { run: RUNID, runs: rows.length, pass: tot.pass, fail: tot.fail, expect: tot.expect, notOk: tot.ng, sec: tot.sec, profilesLeft: left, env: env0, rows: rows };
+var sum = { run: RUNID, runs: rows.length, pass: tot.pass, fail: tot.fail, unjudged: tot.und, expect: tot.expect, notOk: tot.ng, sec: tot.sec, profilesLeft: left, env: env0, rows: rows };
 fs.writeFileSync(path.join(E.RUNDIR, "summary.json"), JSON.stringify(sum, null, 1));
-console.log("runs " + rows.length + "  pass " + tot.pass + "  fail " + tot.fail + "  expect " + tot.expect + "  not-ok runs " + tot.ng + "  " + Math.round(tot.sec / 60) + " min  profiles left " + left);
+console.log("runs " + rows.length + "  pass " + tot.pass + "  fail " + tot.fail + "  未判定 " + tot.und + "  expect " + tot.expect + "  not-ok runs " + tot.ng + "  " + Math.round(tot.sec / 60) + " min  profiles left " + left);
 console.log("results: " + path.join(E.RUNDIR, "results.tsv"));
 process.exit(tot.ng ? 1 : 0);
